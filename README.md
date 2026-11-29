@@ -81,7 +81,7 @@ pip install -e .
 L'environnement virtuel doit être activé (voir l'étape 3).
 
 ```bash
-csvjuggler                              # rouvre le dernier projet utilisé
+csvjuggler                              # rouvre le dernier projet utilisé (sauf après « Nouveau projet »)
 csvjuggler mon_fichier.csv              # ouvre un CSV (détection automatique)
 csvjuggler mon_fichier.csv -l essai.cjl.json   # applique un projet à ce CSV
 csvjuggler --debug mon_fichier.csv      # journal détaillé dans le terminal
@@ -166,9 +166,11 @@ Les règles du projet (architecture, conventions, décisions techniques) sont da
   Glisser la bulle la déplace (le point reste accroché), glisser le point le fait glisser le long de la courbe.
 - **Boîte à outils** (panneau de droite, menu Fenêtre) : réglages du graphe courant et de ses courbes appliqués en direct, et un bouton par type d'annotation.
   L'« Écart Δ » mesure Δx, 1/Δx et Δy entre deux points accrochés à des courbes.
-- **Graphe dans sa propre fenêtre** : « Fenêtre ▾ » dans la barre du graphe → Détacher, Plein écran (F11, Échap pour sortir),
-  moitié gauche/droite de l'écran, ou un autre écran. Le bouton fermer de la fenêtre remet le graphe dans la fenêtre principale.
+- **Graphe dans sa propre fenêtre** : « Fenêtre ▾ » dans la barre du graphe → Détacher (ou double-clic sur le titre du graphe),
+  Plein écran (F11, Échap pour sortir), moitié gauche/droite de l'écran, ou un autre écran. Sous Windows, la fenêtre détachée
+  s'accroche comme les autres applications (glisser vers un bord de l'écran, ou Win+←/→/↑). Le bouton fermer de la fenêtre remet le graphe dans la fenêtre principale.
 - **Annuler / Rétablir** : `Ctrl+Z` / `Ctrl+Maj+Z` (ou `Ctrl+Y`), menu Édition — annotations et réglages des graphes.
+- **Fermer un fichier** : Fichier → Fermer un fichier, ou clic droit sur une série du fichier dans l'arbre. **Repartir de zéro** : Fichier → Nouveau projet (`Ctrl+Maj+N`) — ferme tout, et le logiciel ne rouvrira plus l'ancien projet au démarrage.
 - **Mode sombre** : Fenêtre → Thème → Clair, Sombre ou Système.
 - **Axes Y à gauche** : clic droit sur une courbe → Déplacer vers l'axe → Nouvel axe à gauche, ou dépôt d'une série sur le bord gauche du graphe.
 - **Personnaliser** : clic droit sur un graphe, un axe, une courbe ou une annotation. Double-clic sur le fond pour les paramètres du graphe.

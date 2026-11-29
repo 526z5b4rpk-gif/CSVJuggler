@@ -233,6 +233,12 @@ class MainWindow(QMainWindow):
 
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu(tr(Msg.MENU_FILE))
+        new_project = QAction(tr(Msg.ACTION_NEW_PROJECT), self)
+        new_project.setShortcut(QKeySequence("Ctrl+Shift+N"))
+        new_project.setStatusTip(tr(Msg.TIP_NEW_PROJECT))
+        new_project.triggered.connect(self.new_project)
+        file_menu.addAction(new_project)
+        file_menu.addSeparator()
         open_action = QAction(tr(Msg.ACTION_OPEN), self)
         open_action.setShortcut(QKeySequence.StandardKey.Open)
         open_action.triggered.connect(self._on_open)
@@ -241,6 +247,8 @@ class MainWindow(QMainWindow):
         reload_action.setShortcut(QKeySequence("Ctrl+R"))
         reload_action.triggered.connect(self.reload_all)
         file_menu.addAction(reload_action)
+        self.close_file_menu = file_menu.addMenu(tr(Msg.MENU_CLOSE_FILE))
+        self.close_file_menu.aboutToShow.connect(self._fill_close_file_menu)
         self.recent_files_menu = file_menu.addMenu(tr(Msg.MENU_RECENT_FILES))
         self.recent_files_menu.aboutToShow.connect(
             lambda: self._fill_recent(self.recent_files_menu, KEY_RECENT_FILES)
@@ -473,6 +481,7 @@ class MainWindow(QMainWindow):
             source.plot.set_sync_group(group)
         config = PlotConfig(sync_group=group)
         lo, hi = source.plot.x_range()
+        source.attach()
         if source.isFloating():
             source.setFloating(False)
         dock = self.new_plot(config, split_from=source, orientation=orientation)
@@ -494,8 +503,12 @@ class MainWindow(QMainWindow):
     def _raise_dock(self, dock_id: str) -> None:
         for dock in self.plot_docks:
             if dock.dock_id == dock_id:
-                dock.show()
-                dock.raise_()
+                if dock.plot_window is not None:
+                    dock.plot_window.raise_()
+                    dock.plot_window.activateWindow()
+                else:
+                    dock.show()
+                    dock.raise_()
                 self._set_current(dock)
 
     def _set_current(self, dock: PlotDock | None) -> None:
@@ -692,7 +705,82 @@ class MainWindow(QMainWindow):
                 menu.addAction(
                     tr(Msg.ACTION_DELETE_DERIVED), partial(self.session.remove_derived, name)
                 )
+        aliases = dict.fromkeys(sid.partition("/")[0] for sid in series_ids)
+        files = [a for a in aliases if a != DERIVED_ALIAS and self.session.dataset(a)]
+        if files:
+            menu.addSeparator()
+            for alias in files:
+                menu.addAction(
+                    tr(Msg.ACTION_CLOSE_FILE).format(alias=alias),
+                    partial(self.close_dataset, alias),
+                )
         return menu
+
+    # -- closing files / new project ------------------------------------------------------
+
+    def _fill_close_file_menu(self) -> None:
+        menu = self.close_file_menu
+        menu.clear()
+        for dataset in self.session.file_datasets:
+            action = menu.addAction(
+                tr(Msg.ACTION_CLOSE_FILE).format(alias=dataset.alias),
+                partial(self.close_dataset, dataset.alias),
+            )
+            if dataset.path is not None:
+                action.setStatusTip(str(dataset.path))
+
+    def _flush_companions(self) -> None:
+        """Write pending annotation changes next to the CSV files now."""
+        self._companion_timer.stop()
+        self.session.save_companions()
+
+    def _drop_dataset(self, alias: str) -> None:
+        """Remove ``alias``: its curves, its annotations (kept in the companion file)."""
+        prefix = f"{alias}/"
+        for dock in self.plot_docks:
+            for index, sub in enumerate(dock.plot.config.subplots):
+                for curve in list(sub.curves):
+                    if curve.series_id.startswith(prefix):
+                        dock.plot.remove_curve(curve.series_id, index)
+        store = self.session.annotations
+        for ann in store.for_dataset(alias):
+            store.remove(ann.id)
+        self.session.remove_dataset(alias)
+
+    def close_dataset(self, alias: str) -> None:
+        """Unload a CSV file (its annotations stay saved next to it)."""
+        if self.session.dataset(alias) is None:
+            return
+        self.history.commit()
+        self._flush_companions()
+        self._drop_dataset(alias)
+        self._companion_timer.stop()  # the file is gone: nothing more to write for it
+        self.history.rebase()  # unloading data cannot be undone
+        self.schedule_modified_check()
+        self.statusBar().showMessage(tr(Msg.STATUS_FILE_CLOSED).format(alias=alias), 5000)
+
+    def new_project(self) -> bool:
+        """Close every file and graph, start an untitled project. False = cancelled.
+
+        The next start opens on this empty project (the last project is no longer reopened).
+        """
+        if not self.maybe_save():
+            return False
+        self._flush_companions()
+        for dock in list(self.plot_docks):
+            dock.close_plot()
+        for dataset in self.session.file_datasets:
+            self._drop_dataset(dataset.alias)
+        self.session.set_derived([])
+        self.session.annotations.clear()
+        self._companion_timer.stop()
+        self.layout_path = None
+        self.settings.remove(KEY_LAST_LAYOUT)
+        self._plot_counter = 0
+        self.new_plot()
+        self.mark_saved()
+        self.history.reset()
+        return True
 
     # -- export ---------------------------------------------------------------------------
 
@@ -843,8 +931,8 @@ class MainWindow(QMainWindow):
                     copy.deepcopy(d.plot.config),
                     detached=d.detached,
                     window_geometry=(
-                        bytes(d.saveGeometry().toBase64().data()).decode("ascii")
-                        if d.detached
+                        bytes(d.plot_window.saveGeometry().toBase64().data()).decode("ascii")
+                        if d.plot_window is not None
                         else ""
                     ),
                 )
@@ -985,7 +1073,7 @@ class MainWindow(QMainWindow):
             if detached is not None and dock_cfg.detached:
                 detached.detach()
                 if dock_cfg.window_geometry:
-                    detached.restoreGeometry(
+                    detached.window_widget().restoreGeometry(
                         QByteArray.fromBase64(dock_cfg.window_geometry.encode("ascii"))
                     )
         for dock in self.plot_docks:
@@ -1171,6 +1259,5 @@ class MainWindow(QMainWindow):
             self._companion_timer.stop()
             self.session.save_companions()
         for dock in self.plot_docks:
-            if dock.isWindow():
-                dock.hide()  # detached graphs close with the main window (else the app lives on)
+            dock.hide_window()  # detached graphs close with the main window (else the app lives on)
         super().closeEvent(event)
