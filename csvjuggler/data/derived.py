@@ -6,7 +6,8 @@ comparisons and a few functions). It is then evaluated by walking the tree ourse
 there is no ``eval`` of user text.
 
 All variables are resampled (linear interpolation) on the X vector of the first variable
-of the formula; the result is a series on that X vector.
+of the formula; the result is a series on that X vector. Outside the X range of a variable,
+its value is NaN (no extrapolation).
 """
 
 from __future__ import annotations
@@ -126,19 +127,23 @@ _COMPARE_OPS: dict[type, Callable[[Any, Any], Any]] = {
     ast.NotEq: operator.ne,
 }
 _CONSTANTS = {"pi": math.pi, "e": math.e}
-_ELEMENTWISE: dict[str, Callable[..., Any]] = {
-    "abs": np.abs,
-    "sqrt": np.sqrt,
-    "exp": np.exp,
-    "log": np.log,
-    "log10": np.log10,
-    "sin": np.sin,
-    "cos": np.cos,
-    "tan": np.tan,
-    "minimum": np.minimum,
-    "maximum": np.maximum,
-    "clip": np.clip,
+_ELEMENTWISE: dict[str, tuple[Callable[..., Any], int]] = {
+    "abs": (np.abs, 1),
+    "sqrt": (np.sqrt, 1),
+    "exp": (np.exp, 1),
+    "log": (np.log, 1),
+    "log10": (np.log10, 1),
+    "sin": (np.sin, 1),
+    "cos": (np.cos, 1),
+    "tan": (np.tan, 1),
+    "minimum": (np.minimum, 2),
+    "maximum": (np.maximum, 2),
+    "clip": (np.clip, 3),
 }
+"""Function name → (numpy function, exact number of arguments).
+
+The count matters: an extra positional argument of a numpy ufunc is its ``out`` array, so
+``sqrt(a, b)`` would otherwise write the result into the data of series ``b``."""
 _WITH_X = {"derivative": 1, "integral": 1, "lowpass": 2}
 """Functions that need the X vector: name → number of arguments."""
 FUNCTIONS = sorted([*_ELEMENTWISE, *_WITH_X])
@@ -241,8 +246,11 @@ class _Evaluator:
                 return (
                     derivative(signal, self.x) if name == "derivative" else integral(signal, self.x)
                 )
+            func, arity = _ELEMENTWISE[name]
+            if len(args) != arity:
+                raise FormulaError(f"{name} attend {arity} argument(s).")
             try:
-                return _ELEMENTWISE[name](*args)
+                return func(*args)
             except TypeError as exc:
                 raise FormulaError(f"{name} : arguments invalides.") from exc
         raise FormulaError(f"Élément non autorisé : {type(node).__name__}")
@@ -271,10 +279,27 @@ def evaluate(config: DerivedSeriesConfig, resolve: Callable[[str], Series | None
     ref = series[used[0]]
     x = ref.x
     env = {
-        var: s.y if s.x is x or np.array_equal(s.x, x) else np.interp(x, s.x, s.y)
+        var: _read_only(
+            s.y
+            if s.x is x or np.array_equal(s.x, x)
+            else np.interp(x, s.x, s.y, left=np.nan, right=np.nan)
+        )
         for var, s in series.items()
     }
-    with np.errstate(all="ignore"):
-        result = _Evaluator(env, x).eval(tree)
+    try:
+        with np.errstate(all="ignore"):
+            result = _Evaluator(env, x).eval(tree)
+    except ZeroDivisionError as exc:
+        raise FormulaError("Division par zéro.") from exc
+    except (ArithmeticError, ValueError) as exc:
+        raise FormulaError(f"Calcul impossible : {exc}") from exc
     y = np.broadcast_to(np.asarray(result, dtype=np.float64), x.shape).copy()
+    y.flags.writeable = False
     return Series(name=config.name, x=x, y=y, source=DERIVED_ALIAS, unit=config.unit)
+
+
+def _read_only(values: np.ndarray) -> np.ndarray:
+    """A read-only view: a formula must never modify the data of a series."""
+    view = values.view()
+    view.flags.writeable = False
+    return view

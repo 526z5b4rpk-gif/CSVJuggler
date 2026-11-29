@@ -146,6 +146,7 @@ class Session(QObject):
         dataset.path = fresh.path
         dataset.import_settings = fresh.import_settings
         dataset.time_label = fresh.time_label
+        dataset.skipped_rows = fresh.skipped_rows
         for s in dataset.series.values():
             s.source = alias
         derived_before = self._derived_names()

@@ -121,6 +121,11 @@ class Msg:
     OPEN_DIALOG_FILTER = "Fichiers CSV (*.csv *.tsv *.txt);;Tous les fichiers (*)"
     IMPORT_ERROR_TITLE = "Erreur d'import"
     IMPORT_ERROR_TEXT = "Impossible d'importer « {path} » :\n{error}"
+    IMPORT_SKIPPED_TITLE = "Lignes ignorées"
+    IMPORT_SKIPPED_TEXT = (
+        "« {path} » : {count} ligne(s) ignorée(s) car leur temps est illisible.\n"
+        "Vérifiez le format de date dans la fenêtre d'import."
+    )
 
     IMPORT_TITLE = "Importer « {name} »"
     IMPORT_ALIAS = "Alias du fichier :"
@@ -386,5 +391,6 @@ class Msg:
 
     # Status bar
     STATUS_LOADED = "« {alias} » chargé : {count} séries, {points} points"
+    STATUS_SKIPPED = " ({count} ligne(s) ignorée(s) : temps illisible)"
     STATUS_MISSING_SERIES = "Série introuvable : {series_id}"
     STATUS_RELOADED = "{count} fichier(s) rechargé(s)"

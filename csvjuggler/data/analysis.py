@@ -60,7 +60,8 @@ EMPTY_STATS = Stats(0, math.nan, math.nan, math.nan, math.nan, math.nan)
 def interval_stats(x: np.ndarray, y: np.ndarray, x0: float, x1: float) -> Stats:
     """Statistics of the samples with ``x0 <= x <= x1`` (bounds in any order)."""
     lo, hi = min(x0, x1), max(x0, x1)
-    if len(x) and np.all(np.diff(x[: min(len(x), 1000)]) >= 0):
+    # The whole vector must be sorted for searchsorted (time can restart, XY mode…).
+    if len(x) and np.all(np.diff(x) >= 0):
         i0, i1 = np.searchsorted(x, lo, "left"), np.searchsorted(x, hi, "right")
         values = y[i0:i1]
     else:

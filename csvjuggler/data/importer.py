@@ -50,6 +50,7 @@ _DATETIME_RE = re.compile(
     r"^\s*\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}([ T]\d{1,2}:\d{2}(:\d{2}([.,]\d+)?)?)?"
 )
 _UNIT_IN_NAME_RE = re.compile(r"^(.*?)\s*[\[(]([^\])]+)[\])]\s*$")
+_DAY_MONTH_RE = re.compile(r"^\s*(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}")
 
 
 class CsvImportError(Exception):
@@ -103,6 +104,8 @@ class ImportPreview:
     """Names of the series that will be created."""
     time_candidates: list[str]
     is_scope: bool = False
+    raw_header: list[str] = field(default_factory=list)
+    """Header fields as written in the file (before de-duplication), one per column."""
 
 
 # --------------------------------------------------------------------------- low level
@@ -269,7 +272,10 @@ def _column_layout(
 
 
 def _pairs(names: list[str], raw: list[str]) -> list[tuple[str, str, str]]:
-    """``(time column, value column, series name)`` for time/value pairs."""
+    """``(time column, value column, series name)`` for time/value pairs.
+
+    With an odd number of columns, the last one has no partner and is ignored.
+    """
     out = []
     for k in range(0, len(names) - 1, 2):
         series_name = raw[k + 1] or names[k + 1]
@@ -331,12 +337,60 @@ def _numeric(values: pd.Series) -> np.ndarray:
     return values.to_numpy(dtype=np.float64)
 
 
+def guess_dayfirst(values: pd.Series) -> bool:
+    """Whether ``dd/mm/yyyy`` dates are day first.
+
+    A first field above 12 means day first, a second field above 12 means month first.
+    Ambiguous dates (both fields <= 12) are read day first, the French convention.
+    Without such dates (ISO ``yyyy-mm-dd``…) the answer is False: pandas would otherwise
+    read ``2024-03-01`` as the 3rd of January.
+    """
+    sample = values.dropna().astype(str).head(SNIFF_LINES * 5)
+    matched = 0
+    day_first = month_first = False
+    for text in sample:
+        m = _DAY_MONTH_RE.match(text)
+        if m is None:
+            continue
+        a, b = int(m.group(1)), int(m.group(2))
+        matched += 1
+        day_first |= a > 12
+        month_first |= b > 12
+    if matched == 0 or matched < len(sample) / 2:  # a stray line does not decide
+        return False
+    return not (month_first and not day_first)
+
+
+def _parse_datetimes(values: pd.Series, settings: ImportSettings) -> pd.Series:
+    """Parse to naive wall-clock timestamps (time-zone offsets are dropped)."""
+    fmt = settings.datetime_format or None
+    dayfirst = fmt is None and guess_dayfirst(values)
+    try:
+        stamps = pd.to_datetime(values, format=fmt, dayfirst=dayfirst, errors="coerce")
+    except (ValueError, TypeError):
+        stamps = None
+    if stamps is None or not pd.api.types.is_datetime64_any_dtype(stamps):
+        # Mixed time-zone offsets: pandas gives up unless everything is moved to UTC.
+        stamps = pd.to_datetime(values, format=fmt, dayfirst=dayfirst, errors="coerce", utc=True)
+    if getattr(stamps.dt, "tz", None) is not None:
+        stamps = stamps.dt.tz_localize(None)
+    return stamps
+
+
 def _time_values(values: pd.Series, settings: ImportSettings) -> np.ndarray:
     if settings.time_unit == "datetime":
-        stamps = pd.to_datetime(values, format=settings.datetime_format or None, errors="coerce")
+        stamps = _parse_datetimes(values, settings)
         seconds = (stamps - pd.Timestamp("1970-01-01")).dt.total_seconds()
         return seconds.to_numpy(dtype=np.float64)
     return _numeric(values) * TIME_SCALE.get(settings.time_unit, 1.0)
+
+
+def _unreadable_times(values: pd.Series, x: np.ndarray) -> int:
+    """Rows whose time field is filled in but could not be read (they are dropped)."""
+    filled = values.notna().to_numpy()
+    if values.dtype == object:
+        filled &= values.astype(str).str.strip().ne("").to_numpy()
+    return int(np.count_nonzero(filled & ~np.isfinite(x)))
 
 
 def time_column_candidates(df: pd.DataFrame) -> list[str]:
@@ -447,6 +501,8 @@ def analyze(path: str | Path, settings: ImportSettings | None = None) -> ImportP
         log.debug("Detected settings for %s: %s", path, settings)
 
     if settings.time_mode == "pairs":
+        if len(names) % 2:
+            log.warning("%s: odd number of columns in pairs mode, %r ignored", path, names[-1])
         units = {s: units.get(v, "") for (_, v, s) in _pairs(names, raw)} | units
     return ImportPreview(
         settings=settings,
@@ -456,6 +512,7 @@ def analyze(path: str | Path, settings: ImportSettings | None = None) -> ImportP
         series_names=_series_names(settings, names, raw),
         time_candidates=candidates,
         is_scope=is_scope,
+        raw_header=raw,
     )
 
 
@@ -475,19 +532,57 @@ def load_csv(
     preview = analyze(path, settings)
     settings = preview.settings
     lines = preview.lines
-    raw, names, units = _column_layout(lines, settings)
+    raw, names = preview.raw_header, preview.columns
+    alias = alias or default_alias(path)
+    units = dict(preview.units)
     if not names:
+        if settings.data_start >= len(lines) == SNIFF_LINES:
+            raise CsvImportError(
+                f"Aucune ligne de données dans les {SNIFF_LINES} premières lignes du fichier."
+            )
         raise CsvImportError("Aucune donnée numérique trouvée.")
     data_lines = [ln for ln in lines[settings.data_start :] if ln.strip()]
-    avg = (sum(len(ln.encode()) + 1 for ln in data_lines) / len(data_lines)) if data_lines else 1
+    avg = (
+        sum(len(ln.encode(settings.encoding, errors="replace")) + 1 for ln in data_lines)
+        / len(data_lines)
+        if data_lines
+        else 1
+    )
     try:
         df = _read_frame(path, settings, names, progress=progress, avg_line_bytes=avg)
+        dataset = _build_dataset(path, df, settings, names, raw, units, alias)
     except CsvImportCancelled:
         raise
-    except (OSError, ValueError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        OverflowError,
+        pd.errors.ParserError,
+        pd.errors.OutOfBoundsDatetime,
+    ) as exc:
         raise CsvImportError(str(exc)) from exc
 
-    alias = alias or default_alias(path)
+    if not dataset.series:
+        raise CsvImportError("Aucune donnée numérique trouvée.")
+    if dataset.skipped_rows:
+        log.warning("%s: %d row(s) with an unreadable time dropped", path, dataset.skipped_rows)
+    if progress is not None:
+        progress(1.0)
+    log.info("Loaded %s as %r: %d series, %d rows", path, alias, len(dataset.series), len(df))
+    return dataset
+
+
+def _build_dataset(
+    path: Path,
+    df: pd.DataFrame,
+    settings: ImportSettings,
+    names: list[str],
+    raw: list[str],
+    units: dict[str, str],
+    alias: str,
+) -> Dataset:
+    """Turn the data frame read from ``path`` into series."""
     dataset = Dataset(alias=alias, path=path.resolve(), import_settings=settings)
 
     def add(name: str, x: np.ndarray, y: np.ndarray, unit: str) -> None:
@@ -497,6 +592,7 @@ def load_csv(
         if len(y) == 0:
             return
         x.flags.writeable = False
+        y.flags.writeable = False  # formulas and views share these arrays
         dataset.series[name] = Series(
             name=name,
             x=x,
@@ -509,9 +605,12 @@ def load_csv(
     if settings.time_mode == "pairs":
         pairs = _pairs(names, raw)
         series_names = _unique_names([s for _, _, s in pairs])
+        skipped = 0
         for (t_col, v_col, _), name in zip(pairs, series_names, strict=True):
             x = _time_values(df[t_col], settings)
+            skipped = max(skipped, _unreadable_times(df[t_col], x))
             add(name, x, _numeric(df[v_col]), units.get(v_col, ""))
+        dataset.skipped_rows = skipped
         dataset.time_label = "pairs"
     else:
         time_col = settings.time_column if settings.time_mode == "column" else None
@@ -522,15 +621,10 @@ def load_csv(
             x = np.arange(len(df), dtype=np.float64)
         else:
             x = _time_values(df[time_col], settings)
+            dataset.skipped_rows = _unreadable_times(df[time_col], x)
         for col in names:
             if col == time_col:
                 continue
             add(col, x, _numeric(df[col]), units.get(col, ""))
         dataset.time_label = time_col or ""
-
-    if not dataset.series:
-        raise CsvImportError("Aucune donnée numérique trouvée.")
-    if progress is not None:
-        progress(1.0)
-    log.info("Loaded %s as %r: %d series, %d rows", path, alias, len(dataset.series), len(df))
     return dataset

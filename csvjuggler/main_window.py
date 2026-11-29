@@ -596,14 +596,16 @@ class MainWindow(QMainWindow):
             self.session.add_dataset(dataset)  # may load its companion annotations…
             self.history.rebase()  # …which are not an undoable edit
             self._push_recent(KEY_RECENT_FILES, path)
-            self.statusBar().showMessage(
-                tr(Msg.STATUS_LOADED).format(
-                    alias=dataset.alias,
-                    count=len(dataset.series),
-                    points=dataset.point_count,
-                ),
-                5000,
+            message = tr(Msg.STATUS_LOADED).format(
+                alias=dataset.alias,
+                count=len(dataset.series),
+                points=dataset.point_count,
             )
+            if dataset.skipped_rows:
+                message += tr(Msg.STATUS_SKIPPED).format(count=dataset.skipped_rows)
+            self.statusBar().showMessage(message, 5000)
+            if interactive:
+                self._warn_skipped_rows(path, dataset)
 
     def _import_request(
         self, path: Path, interactive: bool
@@ -616,6 +618,15 @@ class MainWindow(QMainWindow):
         if dialog.exec() != ImportDialog.DialogCode.Accepted:
             return None
         return dialog.settings(), dialog.alias() or default_alias(path)
+
+    def _warn_skipped_rows(self, path: Path, dataset: Dataset) -> None:
+        """Rows dropped because their time is unreadable: never lose data silently."""
+        if dataset.skipped_rows:
+            QMessageBox.warning(
+                self,
+                tr(Msg.IMPORT_SKIPPED_TITLE),
+                tr(Msg.IMPORT_SKIPPED_TEXT).format(path=path, count=dataset.skipped_rows),
+            )
 
     def _import_error(self, path: Path, exc: Exception) -> None:
         log.error("Import failed for %s: %s", path, exc)
@@ -644,6 +655,7 @@ class MainWindow(QMainWindow):
                 continue
             self.session.replace_data(dataset.alias, fresh)
             count += 1
+            self._warn_skipped_rows(dataset.path, fresh)
         self.statusBar().showMessage(tr(Msg.STATUS_RELOADED).format(count=count), 5000)
 
     def _on_series_data_changed(self, _alias: str) -> None:

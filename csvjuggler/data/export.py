@@ -3,6 +3,7 @@
 Series sharing the same X vector are written as one time column plus one column per
 series; otherwise every series gets its own time/value pair of columns (like Scope).
 The exported values are the series data (display gain/offset are not applied).
+The file is UTF-8 with a BOM so that Excel recognises the encoding (accents in names).
 """
 
 from __future__ import annotations
@@ -45,14 +46,18 @@ def export_csv(
     options = options or CsvExportOptions()
     if not series:
         raise ValueError("Aucune série à exporter.")
-    labels = _unique([s.label for s in series])
+    if options.delimiter == options.decimal:
+        raise ValueError("Le séparateur de colonnes et le séparateur décimal doivent différer.")
     if _same_x(series):
+        # The time column comes first: a series with the same label gets a suffix.
+        time_label, *labels = _unique([options.time_label, *(s.label for s in series)])
         x, _ = _slice(series[0], x0, x1)
-        columns = {options.time_label: x}
+        columns = {time_label: x}
         for label, s in zip(labels, series, strict=True):
             columns[label] = _slice(s, x0, x1)[1]
         frame = pd.DataFrame(columns)
     else:
+        labels = _unique([s.label for s in series])
         parts = []
         for label, s in zip(labels, series, strict=True):
             x, y = _slice(s, x0, x1)
@@ -64,7 +69,7 @@ def export_csv(
         decimal=options.decimal,
         index=False,
         float_format="%.10g",
-        encoding="utf-8",
+        encoding="utf-8-sig",
     )
     return len(frame)
 

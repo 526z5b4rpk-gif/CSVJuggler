@@ -183,7 +183,7 @@ def test_export_csv_same_and_different_x(tmp_path: Path) -> None:
     assert frame.to_numpy().tolist() == [[1, 2, 6], [2, 3, 7]]
 
     export_csv(path, [a, c], 0, 3, CsvExportOptions(delimiter=";", decimal=","))
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8-sig")
     assert text.splitlines()[0] == "time (a);a;time (c);c"
     assert "0,5;9" in text
 

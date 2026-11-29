@@ -154,10 +154,19 @@ def save_companion(csv_path: str | Path, annotations: list[Annotation]) -> Path:
         "dataset_path": str(csv_path),
         "annotations": [a.to_dict() for a in annotations],
     }
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    write_atomic(path, json.dumps(data, indent=2, ensure_ascii=False))
     return path
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write through a temporary file so that ``path`` is never left half written."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def load_companion(csv_path: str | Path) -> list[Annotation]:

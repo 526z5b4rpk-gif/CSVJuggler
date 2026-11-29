@@ -24,6 +24,8 @@ class Dataset:
     import_settings: ImportSettings | None = None
     time_label: str = ""
     """Name of the column used as x (or empty when the row index is used)."""
+    skipped_rows: int = 0
+    """Rows dropped at import because their time could not be read."""
 
     def series_id(self, name: str) -> str:
         return make_series_id(self.alias, name)
