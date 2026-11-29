@@ -164,7 +164,9 @@ class PlotDock(QDockWidget):
         size = self.size()
         origin = self.mapToGlobal(QPoint(0, 0)) if self.isVisible() else None
         window = PlotWindow(self)
-        window.layout().addWidget(self.body)  # reparents: the same graph, nothing rebuilt
+        layout = window.layout()
+        assert layout is not None  # PlotWindow builds its QVBoxLayout in __init__
+        layout.addWidget(self.body)  # reparents: the same graph, nothing rebuilt
         self.body.show()
         self.plot_window = window
         self.hide()
