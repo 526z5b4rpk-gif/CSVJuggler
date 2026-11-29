@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from csvjuggler.data.importer import ImportSettings
-from csvjuggler.model.annotation import Annotation
+from csvjuggler.model.annotation import Annotation, write_atomic
 from csvjuggler.model.plot_config import PlotConfig
 
 log = logging.getLogger(__name__)
@@ -127,9 +127,7 @@ class Layout:
 
     def save(self, path: str | Path) -> Path:
         path = Path(path)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        write_atomic(path, json.dumps(self.to_dict(), indent=2, ensure_ascii=False))
         return path
 
     @classmethod

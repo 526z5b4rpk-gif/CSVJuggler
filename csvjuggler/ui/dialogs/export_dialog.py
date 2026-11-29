@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
     QDialogButtonBox,
@@ -47,6 +48,8 @@ class ExportCsvDialog(DisposableDialog):
         self.decimal_combo = QComboBox()
         self.decimal_combo.addItem(tr(Msg.DECIMAL_DOT), ".")
         self.decimal_combo.addItem(tr(Msg.DECIMAL_COMMA), ",")
+        self.delimiter_combo.currentIndexChanged.connect(self._update_decimal)
+        self._update_decimal()
         self.series_list = QListWidget()
         for label, series_id, checked in series:
             item = QListWidgetItem(label)
@@ -70,6 +73,15 @@ class ExportCsvDialog(DisposableDialog):
         layout.addLayout(form)
         layout.addWidget(box)
         layout.addWidget(buttons)
+
+    def _update_decimal(self) -> None:
+        """A comma decimal is not offered when the columns are separated by commas."""
+        comma_columns = self.delimiter_combo.currentData() == ","
+        model = self.decimal_combo.model()
+        assert isinstance(model, QStandardItemModel)  # the default model of a QComboBox
+        model.item(self.decimal_combo.findData(",")).setEnabled(not comma_columns)
+        if comma_columns and self.decimal_combo.currentData() == ",":
+            self.decimal_combo.setCurrentIndex(self.decimal_combo.findData("."))
 
     def interval(self) -> tuple[float, float]:
         _label, x0, x1 = self._ranges[self.range_combo.currentIndex()]
