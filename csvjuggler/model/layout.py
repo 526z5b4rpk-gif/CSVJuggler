@@ -2,10 +2,15 @@
 arrangement, graphs, axes, curves (by series id), annotations, derived series, X sync.
 
 The JSON carries a ``version``; :func:`migrate` upgrades older files.
+
+A *template* (``*.cjt.json``) is a layout without data: same content, but the datasets keep
+only their alias and import settings (no file path) and there are no annotations (they belong
+to a recording). Applying it to other CSV files rebuilds the same view on new data.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 from dataclasses import dataclass, field
@@ -20,6 +25,7 @@ log = logging.getLogger(__name__)
 
 LAYOUT_VERSION = 1
 LAYOUT_SUFFIX = ".cjl.json"
+TEMPLATE_SUFFIX = ".cjt.json"
 
 
 class LayoutError(Exception):
@@ -97,10 +103,13 @@ class Layout:
     annotations: list[Annotation] = field(default_factory=list)
     derived: list[dict[str, Any]] = field(default_factory=list)
     """Derived series definitions (see ``data.derived``)."""
+    template: bool = False
+    """A template: no file paths, no annotations (see :meth:`as_template`)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
+            "template": self.template,
             "datasets": [d.to_dict() for d in self.datasets],
             "docks": [d.to_dict() for d in self.docks],
             "dock_state": self.dock_state,
@@ -120,7 +129,17 @@ class Layout:
             window_state=str(data.get("window_state", "")),
             annotations=[Annotation.from_dict(a) for a in data.get("annotations", [])],
             derived=list(data.get("derived", [])),
+            template=bool(data.get("template", False)),
         )
+
+    def as_template(self) -> Layout:
+        """Copy of this layout without its data: file paths and annotations are dropped."""
+        template = copy.deepcopy(self)
+        template.template = True
+        template.annotations = []
+        for ref in template.datasets:
+            ref.path = ""
+        return template
 
     def series_ids(self) -> set[str]:
         return {c.series_id for d in self.docks for c in d.plot.all_curves()}
@@ -156,6 +175,6 @@ def migrate(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def with_layout_suffix(path: str | Path) -> Path:
+def with_layout_suffix(path: str | Path, suffix: str = LAYOUT_SUFFIX) -> Path:
     path = Path(path)
-    return path if path.name.endswith(LAYOUT_SUFFIX) else path.with_name(path.name + LAYOUT_SUFFIX)
+    return path if path.name.endswith(suffix) else path.with_name(path.name + suffix)

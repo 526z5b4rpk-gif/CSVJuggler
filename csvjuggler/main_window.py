@@ -51,6 +51,7 @@ from csvjuggler.data.importer import (
 )
 from csvjuggler.i18n import Msg, tr
 from csvjuggler.model.layout import (
+    TEMPLATE_SUFFIX,
     DatasetRef,
     DockConfig,
     Layout,
@@ -84,6 +85,7 @@ MAX_RECENT = 10
 KEY_RECENT_FILES = "recent_files"
 KEY_RECENT_LAYOUTS = "recent_layouts"
 KEY_LAST_LAYOUT = "last_layout"
+KEY_RECENT_TEMPLATES = "recent_templates"
 KEY_THEME = "theme"
 
 
@@ -247,6 +249,8 @@ class MainWindow(QMainWindow):
         reload_action.setShortcut(QKeySequence("Ctrl+R"))
         reload_action.triggered.connect(self.reload_all)
         file_menu.addAction(reload_action)
+        self.replace_file_menu = file_menu.addMenu(tr(Msg.MENU_REPLACE_FILE))
+        self.replace_file_menu.aboutToShow.connect(self._fill_replace_file_menu)
         self.close_file_menu = file_menu.addMenu(tr(Msg.MENU_CLOSE_FILE))
         self.close_file_menu.aboutToShow.connect(self._fill_close_file_menu)
         self.recent_files_menu = file_menu.addMenu(tr(Msg.MENU_RECENT_FILES))
@@ -269,6 +273,20 @@ class MainWindow(QMainWindow):
         self.recent_layouts_menu = file_menu.addMenu(tr(Msg.MENU_RECENT_LAYOUTS))
         self.recent_layouts_menu.aboutToShow.connect(
             lambda: self._fill_recent(self.recent_layouts_menu, KEY_RECENT_LAYOUTS)
+        )
+        file_menu.addSeparator()
+        save_template = QAction(tr(Msg.ACTION_SAVE_TEMPLATE), self)
+        save_template.setStatusTip(tr(Msg.TIP_SAVE_TEMPLATE))
+        save_template.triggered.connect(self._on_save_template)
+        file_menu.addAction(save_template)
+        apply_template = QAction(tr(Msg.ACTION_APPLY_TEMPLATE), self)
+        apply_template.setShortcut(QKeySequence("Ctrl+Shift+T"))
+        apply_template.setStatusTip(tr(Msg.TIP_APPLY_TEMPLATE))
+        apply_template.triggered.connect(self._on_apply_template)
+        file_menu.addAction(apply_template)
+        self.recent_templates_menu = file_menu.addMenu(tr(Msg.MENU_RECENT_TEMPLATES))
+        self.recent_templates_menu.aboutToShow.connect(
+            lambda: self._fill_recent(self.recent_templates_menu, KEY_RECENT_TEMPLATES)
         )
         file_menu.addSeparator()
         quit_action = QAction(tr(Msg.ACTION_QUIT), self)
@@ -723,6 +741,11 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             for alias in files:
                 menu.addAction(
+                    tr(Msg.ACTION_REPLACE_FILE).format(alias=alias),
+                    partial(self._on_replace_file, alias),
+                )
+            for alias in files:
+                menu.addAction(
                     tr(Msg.ACTION_CLOSE_FILE).format(alias=alias),
                     partial(self.close_dataset, alias),
                 )
@@ -740,6 +763,82 @@ class MainWindow(QMainWindow):
             )
             if dataset.path is not None:
                 action.setStatusTip(str(dataset.path))
+
+    def _fill_replace_file_menu(self) -> None:
+        menu = self.replace_file_menu
+        menu.clear()
+        if not self.session.file_datasets:
+            menu.addAction(tr(Msg.RECENT_EMPTY)).setEnabled(False)
+        for dataset in self.session.file_datasets:
+            action = menu.addAction(
+                tr(Msg.ACTION_REPLACE_FILE).format(alias=dataset.alias),
+                partial(self._on_replace_file, dataset.alias),
+            )
+            if dataset.path is not None:
+                action.setStatusTip(str(dataset.path))
+
+    def _on_replace_file(self, alias: str) -> None:
+        dataset = self.session.dataset(alias)
+        if dataset is None:
+            return
+        start = str(dataset.path.parent) if dataset.path is not None else ""
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            tr(Msg.REPLACE_PICK_FILE).format(alias=alias),
+            start,
+            tr(Msg.OPEN_DIALOG_FILTER),
+        )
+        if path:
+            self.replace_file(alias, path)
+
+    def replace_file(self, alias: str, path: str | Path, interactive: bool = True) -> bool:
+        """Show another CSV file of the same structure in place of ``alias``.
+
+        Same alias and import settings, so every graph, scale, curve and derived series
+        stays as it is; the annotations follow the files (companion files).
+        """
+        dataset = self.session.dataset(alias)
+        if dataset is None:
+            return False
+        path = Path(path)
+        settings = copy.deepcopy(dataset.import_settings)
+        try:
+            fresh = run_with_progress(
+                self,
+                tr(Msg.PROGRESS_IMPORT).format(name=path.name),
+                partial(_load, path, settings, alias),
+            )
+        except CsvImportCancelled:
+            return False
+        except CsvImportError as exc:
+            if interactive:
+                self._import_error(path, exc)
+            else:
+                log.error("Import failed for %s: %s", path, exc)
+            return False
+        self.history.commit()
+        self._flush_companions()  # the old file keeps its annotations
+        self.session.replace_data(alias, fresh)
+        self.session.swap_companion(alias)
+        self._companion_timer.stop()
+        self.history.rebase()  # changing the data cannot be undone
+        self._push_recent(KEY_RECENT_FILES, path)
+        self.schedule_modified_check()
+        self.statusBar().showMessage(
+            tr(Msg.STATUS_FILE_REPLACED).format(alias=alias, name=path.name), 5000
+        )
+        missing = self.session.missing_series(
+            {c.series_id for d in self.plot_docks for c in d.plot.config.all_curves()}
+        )
+        if missing and interactive:
+            QMessageBox.information(
+                self,
+                tr(Msg.LAYOUT_MISSING_SERIES_TITLE),
+                tr(Msg.LAYOUT_MISSING_SERIES_TEXT).format(ids="\n".join(missing)),
+            )
+        if interactive:
+            self._warn_skipped_rows(path, fresh)
+        return True
 
     def _flush_companions(self) -> None:
         """Write pending annotation changes next to the CSV files now."""
@@ -778,6 +877,15 @@ class MainWindow(QMainWindow):
         """
         if not self.maybe_save():
             return False
+        self._clear_project()
+        self.settings.remove(KEY_LAST_LAYOUT)
+        self.new_plot()
+        self.mark_saved()
+        self.history.reset()
+        return True
+
+    def _clear_project(self) -> None:
+        """Close every graph and file; derived series and annotations are forgotten."""
         self._flush_companions()
         for dock in list(self.plot_docks):
             dock.close_plot()
@@ -787,12 +895,7 @@ class MainWindow(QMainWindow):
         self.session.annotations.clear()
         self._companion_timer.stop()
         self.layout_path = None
-        self.settings.remove(KEY_LAST_LAYOUT)
         self._plot_counter = 0
-        self.new_plot()
-        self.mark_saved()
-        self.history.reset()
-        return True
 
     # -- export ---------------------------------------------------------------------------
 
@@ -923,6 +1026,8 @@ class MainWindow(QMainWindow):
         for path in items:
             if key == KEY_RECENT_FILES:
                 menu.addAction(path, partial(self.open_files, [path]))
+            elif key == KEY_RECENT_TEMPLATES:
+                menu.addAction(path, partial(self._on_apply_template, path))
             else:
                 menu.addAction(path, partial(self._open_recent_layout, path))
 
@@ -978,8 +1083,30 @@ class MainWindow(QMainWindow):
         Missing files/series never block: they are reported. Returns the missing series ids.
         """
         path = Path(path)
+        layout = self._read_layout(path, interactive)
+        if layout is None:
+            return []
+        overrides: list[Path | None] = [Path(p) for p in file_overrides]
+        if layout.template:
+            if not overrides and interactive:
+                chosen = self._ask_template_files(layout)
+                if chosen is None:
+                    return []
+                overrides = chosen
+            return self._apply_template_layout(layout, path, overrides, interactive)
+        self._apply_layout_content(layout, path.parent, overrides, interactive)
+        self.session.annotations.merge(layout.annotations)
+
+        self.layout_path = path
+        self.mark_saved()
+        self.history.reset()
+        self._push_recent(KEY_RECENT_LAYOUTS, path)
+        self.settings.setValue(KEY_LAST_LAYOUT, str(path.resolve()))
+        return self._report_missing(layout, path, interactive)
+
+    def _read_layout(self, path: Path, interactive: bool) -> Layout | None:
         try:
-            layout = Layout.load(path)
+            return Layout.load(path)
         except LayoutError as exc:
             log.error("Cannot load layout %s: %s", path, exc)
             if interactive:
@@ -988,21 +1115,26 @@ class MainWindow(QMainWindow):
                     tr(Msg.LAYOUT_ERROR_TITLE),
                     tr(Msg.LAYOUT_ERROR_TEXT).format(path=path, error=exc),
                 )
-            return []
-        overrides = [Path(p) for p in file_overrides]
-        self._load_layout_datasets(layout, path.parent, overrides, interactive)
-        if len(overrides) > len(layout.datasets):
-            self.open_files(overrides[len(layout.datasets) :], interactive=False)
+            return None
+
+    def _apply_layout_content(
+        self,
+        layout: Layout,
+        layout_dir: Path,
+        overrides: list[Path | None],
+        interactive: bool,
+        ask_missing: bool = True,
+    ) -> None:
+        """Files, derived series, graphs and companion annotations of ``layout``."""
+        self._load_layout_datasets(layout, layout_dir, overrides, interactive, ask_missing)
+        extra = [p for p in overrides[len(layout.datasets) :] if p is not None]
+        if extra:
+            self.open_files(extra, interactive=False)
         self.session.set_derived([DerivedSeriesConfig.from_dict(d) for d in layout.derived])
         self._apply_layout_docks(layout)
         self.session.reload_companions()
-        self.session.annotations.merge(layout.annotations)
 
-        self.layout_path = path
-        self.mark_saved()
-        self.history.reset()
-        self._push_recent(KEY_RECENT_LAYOUTS, path)
-        self.settings.setValue(KEY_LAST_LAYOUT, str(path.resolve()))
+    def _report_missing(self, layout: Layout, path: Path, interactive: bool) -> list[str]:
         missing = self.session.missing_series(layout.series_ids())
         if missing:
             log.warning("Layout %s: missing series %s", path, ", ".join(missing))
@@ -1020,17 +1152,22 @@ class MainWindow(QMainWindow):
         return missing
 
     def _load_layout_datasets(
-        self, layout: Layout, layout_dir: Path, overrides: list[Path], interactive: bool
+        self,
+        layout: Layout,
+        layout_dir: Path,
+        overrides: list[Path | None],
+        interactive: bool,
+        ask_missing: bool = True,
     ) -> None:
         for i, ref in enumerate(layout.datasets):
             source: Path | None
             if i < len(overrides):
-                source = overrides[i]
+                source = overrides[i]  # None: the user chose no file for this one
             elif self.session.dataset(ref.alias) is not None:
                 continue  # already loaded under that alias: keep it
             else:
                 source = next((p for p in ref.candidate_paths(layout_dir) if p.is_file()), None)
-                if source is None and interactive:
+                if source is None and interactive and ask_missing:
                     source = self._ask_replacement(ref)
             if source is None:
                 log.warning("Layout dataset %r: file not found (%s)", ref.alias, ref.path)
@@ -1089,7 +1226,7 @@ class MainWindow(QMainWindow):
                         QByteArray.fromBase64(dock_cfg.window_geometry.encode("ascii"))
                     )
         for dock in self.plot_docks:
-            dock.plot.auto_range()
+            dock.plot.restore_ranges()  # fixed scales kept, automatic ones fit the new data
 
     def _update_undo_actions(self) -> None:
         history = self.history
@@ -1168,6 +1305,99 @@ class MainWindow(QMainWindow):
         )
         if path:
             self.load_layout(path)
+
+    # -- templates ------------------------------------------------------------------------
+
+    def save_template(self, path: str | Path) -> Path:
+        """Save the view without its data (see :meth:`Layout.as_template`)."""
+        path = with_layout_suffix(path, TEMPLATE_SUFFIX)
+        self.current_layout().as_template().save(path)
+        self._push_recent(KEY_RECENT_TEMPLATES, path)
+        self.statusBar().showMessage(tr(Msg.STATUS_TEMPLATE_SAVED).format(path=path), 5000)
+        return path
+
+    def apply_template(
+        self,
+        path: str | Path,
+        files: Iterable[str | Path | None] | None = None,
+        interactive: bool = True,
+    ) -> list[str]:
+        """Rebuild the template's view on ``files`` (one per template file, in order).
+
+        ``files=None``: the files are asked for (interactive) or none is loaded. The result is
+        a new, untitled project. Returns the missing series ids.
+        """
+        path = Path(path)
+        layout = self._read_layout(path, interactive)
+        if layout is None:
+            return []
+        if files is None:
+            chosen = self._ask_template_files(layout) if interactive else []
+            if chosen is None:
+                return []
+        else:
+            chosen = [Path(p) if p is not None else None for p in files]
+        return self._apply_template_layout(layout, path, chosen, interactive)
+
+    def _ask_template_files(self, layout: Layout) -> list[Path | None] | None:
+        """One file per dataset of the template; ``None`` if the user chose none at all."""
+        chosen: list[Path | None] = []
+        count = len(layout.datasets)
+        for index, ref in enumerate(layout.datasets, 1):
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                tr(Msg.TEMPLATE_PICK_FILE).format(alias=ref.alias, index=index, count=count),
+                "",
+                tr(Msg.OPEN_DIALOG_FILTER),
+            )
+            chosen.append(Path(path) if path else None)
+        if count and not any(chosen):
+            return None
+        return chosen
+
+    def _apply_template_layout(
+        self, layout: Layout, path: Path, files: list[Path | None], interactive: bool
+    ) -> list[str]:
+        self._clear_project()
+        overrides = files + [None] * (len(layout.datasets) - len(files))
+        self._apply_layout_content(layout, path.parent, overrides, interactive, ask_missing=False)
+        if not self.plot_docks:
+            self.new_plot()
+        self.layout_path = None  # a new project: saving must not overwrite the template
+        self.mark_saved()
+        self.history.reset()
+        self._push_recent(KEY_RECENT_TEMPLATES, path)
+        missing = self._report_missing(layout, path, interactive)
+        if not missing:
+            self.statusBar().showMessage(
+                tr(Msg.STATUS_TEMPLATE_APPLIED).format(name=path.name), 5000
+            )
+        return missing
+
+    def _on_save_template(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr(Msg.TEMPLATE_SAVE_TITLE), "", tr(Msg.TEMPLATE_FILTER)
+        )
+        if not path:
+            return
+        try:
+            self.save_template(path)
+        except OSError as exc:
+            QMessageBox.warning(
+                self,
+                tr(Msg.LAYOUT_ERROR_TITLE),
+                tr(Msg.LAYOUT_SAVE_ERROR_TEXT).format(path=path, error=exc),
+            )
+
+    def _on_apply_template(self, path: str | None = None) -> None:
+        if not self.maybe_save():
+            return
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(
+                self, tr(Msg.TEMPLATE_OPEN_TITLE), "", tr(Msg.TEMPLATE_FILTER)
+            )
+        if path:
+            self.apply_template(path)
 
     def _on_save_layout(self) -> bool:
         if self.layout_path is None:

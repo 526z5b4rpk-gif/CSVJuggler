@@ -42,7 +42,7 @@ def test_close_one_file(window: MainWindow, csvs: list[Path]) -> None:
     window.session.annotations.add(Annotation(kind="vline", x=0.2, dataset_alias="run"))
 
     menu = window.build_tree_menu(["run/speed"])
-    close = next(a for a in menu.actions() if "« run »" in a.text())
+    close = next(a for a in menu.actions() if a.text() == "Fermer le fichier « run »")
     close.trigger()
 
     assert [d.alias for d in window.session.file_datasets] == ["other"]

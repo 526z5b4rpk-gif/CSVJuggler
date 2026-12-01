@@ -694,6 +694,12 @@ class PlotWidget(pg.GraphicsLayoutWidget):
         for sub in self.subplots:
             sub.plot_item.enableAutoRange()
 
+    def restore_ranges(self) -> None:
+        """Fixed axes go back to their configured range, automatic ones fit the data."""
+        for sub in self.subplots:
+            sub._range_keys.clear()
+        self.apply_config(self._config)
+
     def _on_x_range_changed(self, _vb, rng) -> None:
         if not self._syncing_x:
             self.x_range_changed.emit(float(rng[0]), float(rng[1]))

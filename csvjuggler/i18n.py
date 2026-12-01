@@ -53,7 +53,27 @@ class Msg:
     MENU_RECENT_FILES = "Fichiers &récents"
     MENU_RECENT_LAYOUTS = "Projets ré&cents"
     RECENT_EMPTY = "(vide)"
-    LAYOUT_FILTER = "Projets CsvJuggler (*.cjl.json);;JSON (*.json)"
+    LAYOUT_FILTER = (
+        "Projets CsvJuggler (*.cjl.json);;Modèles CsvJuggler (*.cjt.json);;JSON (*.json)"
+    )
+    ACTION_SAVE_TEMPLATE = "Enregistrer comme &modèle…"
+    TIP_SAVE_TEMPLATE = (
+        "Enregistre la vue (graphes, échelles, courbes, séries calculées) sans les données, "
+        "pour l'appliquer à d'autres fichiers CSV"
+    )
+    ACTION_APPLY_TEMPLATE = "&Appliquer un modèle…"
+    TIP_APPLY_TEMPLATE = "Ouvre d'autres fichiers CSV dans la vue enregistrée d'un modèle"
+    MENU_RECENT_TEMPLATES = "Modèles récen&ts"
+    TEMPLATE_FILTER = "Modèles CsvJuggler (*.cjt.json);;JSON (*.json)"
+    TEMPLATE_SAVE_TITLE = "Enregistrer comme modèle"
+    TEMPLATE_OPEN_TITLE = "Appliquer un modèle"
+    TEMPLATE_PICK_FILE = "Fichier CSV pour « {alias} » ({index}/{count})"
+    STATUS_TEMPLATE_SAVED = "Modèle enregistré : {path}"
+    STATUS_TEMPLATE_APPLIED = "Modèle « {name} » appliqué"
+    MENU_REPLACE_FILE = "Rem&placer les données"
+    ACTION_REPLACE_FILE = "Remplacer « {alias} » par un autre CSV…"
+    REPLACE_PICK_FILE = "Remplacer « {alias} » par…"
+    STATUS_FILE_REPLACED = "« {alias} » : données de « {name} »"
     LAYOUT_OPEN_TITLE = "Ouvrir un projet"
     LAYOUT_SAVE_TITLE = "Enregistrer le projet"
     LAYOUT_ERROR_TITLE = "Erreur de projet"
