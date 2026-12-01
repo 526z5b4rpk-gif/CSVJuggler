@@ -96,6 +96,14 @@ class Session(QObject):
             log.info("Loaded %d annotation(s) for %s", len(annotations), dataset.alias)
         self.annotations.merge(annotations)
 
+    def swap_companion(self, alias: str) -> None:
+        """The file of ``alias`` changed: show the annotations of the new file instead."""
+        for ann in self.annotations.for_dataset(alias):
+            self.annotations.remove(ann.id)
+        dataset = self._datasets.get(alias)
+        if dataset is not None:
+            self._load_companion(dataset)
+
     def reload_companions(self) -> None:
         """Forget all annotations and read the companion files of the loaded datasets."""
         self.annotations.clear()

@@ -154,6 +154,14 @@ Les règles du projet (architecture, conventions, décisions techniques) sont da
 - **Projet** : `Ctrl+S` pour enregistrer, `Ctrl+L` pour ouvrir (fichiers `*.cjl.json`).
   Un projet contient les fichiers CSV utilisés, les graphes, les annotations et les séries calculées.
   Une `*` dans le titre signale des modifications non enregistrées ; à la fermeture, le logiciel propose de les enregistrer.
+- **Modèle de vue** : Fichier → Enregistrer comme modèle… (`*.cjt.json`) mémorise la vue sans les données :
+  graphes et leur disposition, échelles fixées, courbes (couleurs, axes, gain/offset), séries calculées et paramètres d'import.
+  Fichier → Appliquer un modèle… (`Ctrl+Maj+T`) demande un CSV pour chaque fichier du modèle et reconstruit la même vue
+  (nouveau projet sans titre : le modèle n'est jamais écrasé). Les axes en échelle automatique s'adaptent aux nouvelles données ;
+  pour figer une échelle, la saisir dans les paramètres de l'axe. En ligne de commande : `csvjuggler essai2.csv -l vue.cjt.json`.
+- **Changer de CSV dans la même fenêtre** : Fichier → Remplacer les données ▸, ou clic droit sur une série dans l'arbre →
+  « Remplacer « run » par un autre CSV… ». Même structure attendue : graphes, échelles, zoom et séries calculées sont conservés ;
+  les annotations suivent les fichiers.
 - **Nouveau graphe** : `Ctrl+N`. Les boutons « Diviser ↔ / ↕ » partagent la zone en gardant la synchro X.
 - **Mesure** :
   - `T` active le tracker ;
