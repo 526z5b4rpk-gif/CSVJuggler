@@ -202,3 +202,21 @@ def test_write_atomic_removes_temp_file_on_failure(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         write_atomic(target, "data")
     assert not (tmp_path / "target.tmp").exists()
+
+
+def test_text_in_the_time_column_of_a_later_chunk(tmp_path: Path, monkeypatch) -> None:
+    """Chunks of different types are joined as ``object``: its rows must still be counted.
+
+    (With pandas 3, ``to_numpy()`` may return a read-only array: « output array is read-only ».)
+    """
+    from csvjuggler.data import importer
+
+    monkeypatch.setattr(importer, "CHUNK_ROWS", 100)
+    rows = importer.SNIFF_LINES + 150  # the trailer is read in a later chunk, after detection
+    path = tmp_path / "trailer.csv"
+    lines = ["time,a", *(f"{i * 0.5},{i}" for i in range(rows)), "FIN,0"]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    dataset = load_csv(path)
+    assert dataset.import_settings.time_column == "time"
+    assert dataset.skipped_rows == 1
+    np.testing.assert_allclose(dataset.series["a"].y, np.arange(rows))

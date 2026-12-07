@@ -389,7 +389,8 @@ def _unreadable_times(values: pd.Series, x: np.ndarray) -> int:
     """Rows whose time field is filled in but could not be read (they are dropped)."""
     filled = values.notna().to_numpy()
     if values.dtype == object:
-        filled &= values.astype(str).str.strip().ne("").to_numpy()
+        # Not ``&=``: with pandas 3 (copy-on-write) ``to_numpy()`` can be read-only.
+        filled = filled & values.astype(str).str.strip().ne("").to_numpy()
     return int(np.count_nonzero(filled & ~np.isfinite(x)))
 
 
