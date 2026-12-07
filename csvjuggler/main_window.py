@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import platform
+import sys
 import traceback
 from collections.abc import Callable, Iterable
 from functools import partial
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyqtgraph as pg
 import pyqtgraph.exporters
 from PySide6.QtCore import QByteArray, QPoint, QRectF, QSettings, Qt, QTimer
 from PySide6.QtGui import (
@@ -98,6 +100,18 @@ KEY_RECENT_LAYOUTS = "recent_layouts"
 KEY_LAST_LAYOUT = "last_layout"
 KEY_RECENT_TEMPLATES = "recent_templates"
 KEY_THEME = "theme"
+KEY_ANTIALIAS = "antialias"
+"""Smooth (antialiased) curves; default on."""
+KEY_SMOOTH_TEXT = "smooth_text"
+"""macOS-like text on Windows; default on."""
+
+
+def setting_enabled(settings: QSettings, key: str, default: bool = True) -> bool:
+    """A yes/no setting (QSettings may return strings from its ini/registry storage)."""
+    value = settings.value(key, default)
+    if isinstance(value, str):
+        return value.lower() in ("true", "1", "yes")
+    return bool(value)
 
 
 def _csv_paths(urls: Iterable) -> list[Path]:
@@ -171,6 +185,8 @@ class MainWindow(QMainWindow):
         self._dirty_timer.timeout.connect(self.update_modified)
         self.resize(1280, 800)
         self.setAcceptDrops(True)
+        # Before any graph: new curve items take this option.
+        pg.setConfigOptions(antialias=setting_enabled(self.settings, KEY_ANTIALIAS))
 
         # Plot docks live in an inner QMainWindow so they never mix with the side panels.
         self.plot_area = QMainWindow(self)
@@ -369,6 +385,18 @@ class MainWindow(QMainWindow):
             action.setData(mode)
             self.theme_actions.addAction(action)
         self._check_theme_action(self.theme_mode())
+        render_menu = window_menu.addMenu(tr(Msg.MENU_RENDERING))
+        self.antialias_action = render_menu.addAction(tr(Msg.ACTION_ANTIALIAS))
+        self.antialias_action.setCheckable(True)
+        self.antialias_action.setChecked(setting_enabled(self.settings, KEY_ANTIALIAS))
+        self.antialias_action.setStatusTip(tr(Msg.TIP_ANTIALIAS))
+        self.antialias_action.toggled.connect(self.set_antialias)
+        self.smooth_text_action = render_menu.addAction(tr(Msg.ACTION_SMOOTH_TEXT))
+        self.smooth_text_action.setCheckable(True)
+        self.smooth_text_action.setChecked(setting_enabled(self.settings, KEY_SMOOTH_TEXT))
+        self.smooth_text_action.setStatusTip(tr(Msg.TIP_SMOOTH_TEXT))
+        self.smooth_text_action.toggled.connect(self.set_smooth_text)
+        self.smooth_text_action.setVisible(sys.platform == "win32")  # macOS renders so already
         window_menu.addSeparator()
         window_menu.addAction(tr(Msg.ACTION_DETACH_CURRENT), self.detach_current_plot)
         window_menu.addAction(tr(Msg.ACTION_FULL_SCREEN_CURRENT), self.full_screen_current_plot)
@@ -1543,6 +1571,24 @@ class MainWindow(QMainWindow):
             # legend, cursor labels) and rebuilds the items that depend on them.
             dock.plot.update_config(copy.deepcopy(dock.plot.config))
         self.time_bar.timeline.update()
+
+    def set_antialias(self, enabled: bool) -> None:
+        """Smooth curves (antialiasing) on every graph; remembered."""
+        self.settings.setValue(KEY_ANTIALIAS, enabled)
+        pg.setConfigOptions(antialias=enabled)
+        for dock in self.plot_docks:
+            dock.plot.set_antialias(enabled)
+        if self.antialias_action.isChecked() != enabled:
+            self.antialias_action.setChecked(enabled)
+
+    def set_smooth_text(self, enabled: bool) -> None:
+        """macOS-like text on Windows; remembered."""
+        self.settings.setValue(KEY_SMOOTH_TEXT, enabled)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            theme.set_smooth_text(app, enabled)
+        if self.smooth_text_action.isChecked() != enabled:
+            self.smooth_text_action.setChecked(enabled)
 
     def _on_system_colors_changed(self, *_args: object) -> None:
         if self.theme_mode() == "system":

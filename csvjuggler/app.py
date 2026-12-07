@@ -7,14 +7,13 @@ import logging
 import sys
 from collections.abc import Sequence
 
-import pyqtgraph as pg
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
 from csvjuggler.i18n import Msg
-from csvjuggler.main_window import KEY_THEME, MainWindow
+from csvjuggler.main_window import KEY_SMOOTH_TEXT, KEY_THEME, MainWindow, setting_enabled
 from csvjuggler.model.session import Session
-from csvjuggler.ui.theme import apply_theme
+from csvjuggler.ui.theme import apply_theme, set_smooth_text
 
 log = logging.getLogger("csvjuggler")
 
@@ -41,8 +40,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     app = existing if isinstance(existing, QApplication) else QApplication(sys.argv[:1])
     app.setApplicationName(Msg.APP_NAME)
     app.setOrganizationName(Msg.APP_NAME)
-    pg.setConfigOptions(antialias=False)
-    mode = str(QSettings().value(KEY_THEME, "light"))
+    settings = QSettings()
+    set_smooth_text(app, setting_enabled(settings, KEY_SMOOTH_TEXT))
+    mode = str(settings.value(KEY_THEME, "light"))
     apply_theme(app, mode if mode in ("light", "dark", "system") else "light")
 
     session = Session()

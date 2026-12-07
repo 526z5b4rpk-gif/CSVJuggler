@@ -113,6 +113,16 @@ class Msg:
         "curseur A/B (valeur, voyant ON/OFF, jauge, bargraphe)"
     )
     DOCK_INDICATORS = "Indicateurs {index}"
+    MENU_RENDERING = "Rendu"
+    ACTION_ANTIALIAS = "Lissage des courbes"
+    TIP_ANTIALIAS = (
+        "Courbes lissées (anticrénelage) ; à couper si le déplacement devient lent sur de "
+        "très gros fichiers"
+    )
+    ACTION_SMOOTH_TEXT = "Texte lissé (comme sur macOS)"
+    TIP_SMOOTH_TEXT = (
+        "Texte en niveaux de gris, formes des lettres conservées, au lieu du rendu ClearType"
+    )
     MENU_ADD_TO_INDICATORS = "Afficher dans un panneau d'indicateurs"
     ACTION_NEW_INDICATORS_PANEL = "Nouveau panneau…"
     BUTTON_FOLLOW = "Suivre"
