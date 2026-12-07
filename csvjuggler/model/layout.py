@@ -1,5 +1,6 @@
 """Complete layout (``*.cjl.json``): datasets and their import settings, docks and their
-arrangement, graphs, axes, curves (by series id), annotations, derived series, X sync.
+arrangement, graphs, axes, curves (by series id), indicator panels, annotations, derived
+series, X sync.
 
 The JSON carries a ``version``; :func:`migrate` upgrades older files.
 
@@ -19,6 +20,7 @@ from typing import Any
 
 from csvjuggler.data.importer import ImportSettings
 from csvjuggler.model.annotation import Annotation, write_atomic
+from csvjuggler.model.indicator import IndicatorPanelConfig
 from csvjuggler.model.plot_config import PlotConfig
 
 log = logging.getLogger(__name__)
@@ -92,10 +94,40 @@ class DockConfig:
 
 
 @dataclass
+class IndicatorDockConfig:
+    dock_id: str
+    title: str
+    panel: IndicatorPanelConfig = field(default_factory=IndicatorPanelConfig)
+    detached: bool = False
+    window_geometry: str = ""
+    """``QWidget.saveGeometry()`` of its own window, base64 (see ``DockConfig``)."""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "dock_id": self.dock_id,
+            "title": self.title,
+            "panel": self.panel.to_dict(),
+            "detached": self.detached,
+            "window_geometry": self.window_geometry,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> IndicatorDockConfig:
+        return cls(
+            dock_id=str(data["dock_id"]),
+            title=str(data.get("title", "")),
+            panel=IndicatorPanelConfig.from_dict(data.get("panel") or {}),
+            detached=bool(data.get("detached", False)),
+            window_geometry=str(data.get("window_geometry", "")),
+        )
+
+
+@dataclass
 class Layout:
     version: int = LAYOUT_VERSION
     datasets: list[DatasetRef] = field(default_factory=list)
     docks: list[DockConfig] = field(default_factory=list)
+    indicator_docks: list[IndicatorDockConfig] = field(default_factory=list)
     dock_state: str = ""
     """Base64 of ``QMainWindow.saveState()`` of the graph area."""
     window_state: str = ""
@@ -112,6 +144,7 @@ class Layout:
             "template": self.template,
             "datasets": [d.to_dict() for d in self.datasets],
             "docks": [d.to_dict() for d in self.docks],
+            "indicator_docks": [d.to_dict() for d in self.indicator_docks],
             "dock_state": self.dock_state,
             "window_state": self.window_state,
             "annotations": [a.to_dict() for a in self.annotations],
@@ -125,6 +158,9 @@ class Layout:
             version=LAYOUT_VERSION,
             datasets=[DatasetRef.from_dict(d) for d in data.get("datasets", [])],
             docks=[DockConfig.from_dict(d) for d in data.get("docks", [])],
+            indicator_docks=[
+                IndicatorDockConfig.from_dict(d) for d in data.get("indicator_docks", [])
+            ],
             dock_state=str(data.get("dock_state", "")),
             window_state=str(data.get("window_state", "")),
             annotations=[Annotation.from_dict(a) for a in data.get("annotations", [])],
@@ -142,7 +178,9 @@ class Layout:
         return template
 
     def series_ids(self) -> set[str]:
-        return {c.series_id for d in self.docks for c in d.plot.all_curves()}
+        ids = {c.series_id for d in self.docks for c in d.plot.all_curves()}
+        ids |= {i.series_id for d in self.indicator_docks for i in d.panel.indicators}
+        return ids
 
     def save(self, path: str | Path) -> Path:
         path = Path(path)

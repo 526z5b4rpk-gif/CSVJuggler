@@ -31,6 +31,14 @@ def value_at(x: np.ndarray, y: np.ndarray, x0: float, mode: Interpolation = "lin
     return float(y[i - 1] + t * (y[i] - y[i - 1]))
 
 
+def held_value(x: np.ndarray, y: np.ndarray, x0: float) -> float:
+    """y of the last sample at or before ``x0`` (sample and hold); NaN outside the data."""
+    n = len(x)
+    if n == 0 or not math.isfinite(x0) or x0 < x[0] or x0 > x[-1]:
+        return math.nan
+    return float(y[max(0, int(np.searchsorted(x, x0, side="right")) - 1)])
+
+
 def nearest_value(x: np.ndarray, y: np.ndarray, x0: float) -> float:
     """Value of the sample whose x is closest to ``x0`` (any x order, e.g. XY mode)."""
     finite = np.isfinite(x)

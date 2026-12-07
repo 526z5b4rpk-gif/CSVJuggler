@@ -50,10 +50,12 @@ from csvjuggler.data.importer import (
     load_csv,
 )
 from csvjuggler.i18n import Msg, tr
+from csvjuggler.model.indicator import IndicatorPanelConfig, IndicatorSource
 from csvjuggler.model.layout import (
     TEMPLATE_SUFFIX,
     DatasetRef,
     DockConfig,
+    IndicatorDockConfig,
     Layout,
     LayoutError,
     with_layout_suffix,
@@ -63,11 +65,14 @@ from csvjuggler.model.session import Session
 from csvjuggler.ui import theme
 from csvjuggler.ui.annotation_items import AnnotationManager
 from csvjuggler.ui.annotation_panel import AnnotationPanel
+from csvjuggler.ui.detachable_dock import DetachableDock
 from csvjuggler.ui.dialogs.annotation_dialog import edit_annotation
 from csvjuggler.ui.dialogs.derived_dialog import DerivedDialog
 from csvjuggler.ui.dialogs.export_dialog import ExportCsvDialog
 from csvjuggler.ui.dialogs.import_dialog import ImportDialog
+from csvjuggler.ui.dialogs.indicator_dialog import edit_indicator
 from csvjuggler.ui.history import EditHistory
+from csvjuggler.ui.indicators import IndicatorDock
 from csvjuggler.ui.measure_panel import MeasurePanel
 from csvjuggler.ui.plot_dock import PlotDock
 from csvjuggler.ui.progress import run_with_progress
@@ -167,6 +172,8 @@ class MainWindow(QMainWindow):
         self.plot_docks: list[PlotDock] = []
         self.current_dock: PlotDock | None = None
         self.x_sync = XSyncManager(self)
+        self._indicators_counter = 0
+        self.indicator_docks: list[IndicatorDock] = []
 
         self.annotations = AnnotationManager(
             session,
@@ -314,6 +321,11 @@ class MainWindow(QMainWindow):
         new_action.setShortcut(QKeySequence.StandardKey.New)
         new_action.triggered.connect(self.new_plot)
         window_menu.addAction(new_action)
+        new_indicators = QAction(tr(Msg.ACTION_NEW_INDICATORS), self)
+        new_indicators.setShortcut(QKeySequence("Ctrl+I"))
+        new_indicators.setStatusTip(tr(Msg.TIP_NEW_INDICATORS))
+        new_indicators.triggered.connect(lambda: self.new_indicator_panel())
+        window_menu.addAction(new_indicators)
         window_menu.addAction(tr(Msg.ACTION_TILE), self.tile_plots)
         window_menu.addAction(tr(Msg.ACTION_CLOSE_ALL), self.close_all_plots)
         window_menu.addSeparator()
@@ -412,6 +424,7 @@ class MainWindow(QMainWindow):
         dock.tracker.set_mode(self.tracker_mode)  # type: ignore[arg-type]
         dock.tracker.set_enabled(self.tracker_enabled)
         dock.tracker.moved.connect(lambda x, d=dock: self._on_tracker_moved(d, x))
+        dock.cursors.changed.connect(lambda d=dock: self._on_cursors_changed(d))
         dock.playhead.set_mode(self.tracker_mode)  # type: ignore[arg-type]
         dock.playhead.x = self.time_bar.position
         dock.playhead.set_enabled(self.time_bar.cursor_visible)
@@ -437,6 +450,7 @@ class MainWindow(QMainWindow):
 
     def _on_tracker_moved(self, source: PlotDock, x: float) -> None:
         """The tracker follows the mouse on the synchronised graphs too."""
+        self._push_position("tracker", x)
         peers = set(map(id, self.x_sync.peers(source.plot)))
         for dock in self.plot_docks:
             if id(dock.plot) in peers:
@@ -444,6 +458,7 @@ class MainWindow(QMainWindow):
 
     def _update_time_range(self, *_args: object) -> None:
         self.time_bar.set_range(self.session.x_extent())
+        self._push_position("playhead", self.time_bar.position)  # may have been clamped
         lanes = [
             Lane(alias, lo, hi, color_for_index(index))
             for index, (alias, lo, hi) in enumerate(self.session.dataset_extents())
@@ -469,6 +484,7 @@ class MainWindow(QMainWindow):
 
     def _on_playhead_moved(self, x: float) -> None:
         """The « Lecture X » bar moved: cursor on every graph, views follow if asked."""
+        self._push_position("playhead", x)
         for dock in self.plot_docks:
             dock.playhead.set_x(x)
         if not self.time_bar.follow:
@@ -478,6 +494,87 @@ class MainWindow(QMainWindow):
             if not lo <= x <= hi:
                 width = hi - lo
                 dock.plot.subplots[0].view_box.setXRange(x - width / 2, x + width / 2, padding=0)
+
+    def _on_cursors_changed(self, dock: PlotDock) -> None:
+        """A/B cursors of a graph moved (or were switched on): indicator panels follow."""
+        if dock.cursors.enabled:
+            self._push_position("cursor_a", dock.cursors.a)
+            self._push_position("cursor_b", dock.cursors.b)
+
+    def _push_position(self, source: IndicatorSource, x: float) -> None:
+        for dock in self.indicator_docks:
+            dock.panel.set_position(source, x)
+
+    # -- indicator panels -----------------------------------------------------------------
+
+    def new_indicator_panel(
+        self,
+        config: IndicatorPanelConfig | None = None,
+        dock_id: str | None = None,
+        title: str | None = None,
+        series_ids: list[str] | None = None,
+    ) -> IndicatorDock:
+        """New panel of indicators, on the right of the graph area."""
+        existing = {d.dock_id for d in self.indicator_docks}
+        while dock_id is None or dock_id in existing:
+            self._indicators_counter += 1
+            dock_id = f"indicators_{self._indicators_counter}"
+        dock = IndicatorDock(
+            self.session,
+            dock_id=dock_id,
+            title=title or tr(Msg.DOCK_INDICATORS).format(index=len(self.indicator_docks) + 1),
+            config=config,
+            parent=self.plot_area,
+        )
+        dock.panel.edit_dialog = edit_indicator
+        dock.closed.connect(self._on_indicator_dock_closed)
+        dock.panel.config_changed.connect(self.schedule_modified_check)
+        dock.title_changed.connect(self.schedule_modified_check)
+        # Panels stack on the right of the first graph (below the previous panel).
+        if self.indicator_docks:
+            self.plot_area.splitDockWidget(self.indicator_docks[-1], dock, Qt.Orientation.Vertical)
+        elif self.plot_docks:
+            self.plot_area.splitDockWidget(self.plot_docks[0], dock, Qt.Orientation.Horizontal)
+            self.plot_area.resizeDocks(
+                [self.plot_docks[0], dock],
+                [3 * self.plot_area.width() // 4, 380],
+                Qt.Orientation.Horizontal,
+            )
+        else:
+            self.plot_area.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, dock)
+        self.indicator_docks.append(dock)
+        # Start on the current positions of the sources.
+        dock.panel.set_position("playhead", self.time_bar.position)
+        for plot_dock in self.plot_docks:
+            if plot_dock.cursors.enabled:
+                dock.panel.set_position("cursor_a", plot_dock.cursors.a)
+                dock.panel.set_position("cursor_b", plot_dock.cursors.b)
+        if series_ids:
+            dock.panel.add_series(series_ids)
+        self.schedule_modified_check()
+        return dock
+
+    def _on_indicator_dock_closed(self, dock: IndicatorDock) -> None:
+        if dock in self.indicator_docks:
+            self.indicator_docks.remove(dock)
+        self.plot_area.removeDockWidget(dock)
+        dock.deleteLater()
+        self.schedule_modified_check()
+
+    def close_indicator_panels(self) -> None:
+        for dock in list(self.indicator_docks):
+            dock.close_plot()
+
+    def _add_to_indicators(self, series_ids: list[str], dock: IndicatorDock | None) -> None:
+        if dock is None:
+            self.new_indicator_panel(series_ids=series_ids)
+            return
+        dock.panel.add_series(series_ids)
+        if dock.plot_window is not None:
+            dock.plot_window.raise_()
+        else:
+            dock.show()
+            dock.raise_()
 
     def toggle_current_cursors(self) -> None:
         if self.current_dock is not None:
@@ -561,6 +658,7 @@ class MainWindow(QMainWindow):
     def close_all_plots(self) -> None:
         for dock in list(self.plot_docks):
             dock.close_plot()
+        self.close_indicator_panels()
 
     def tile_plots(self) -> None:
         """Arrange all graphs in a grid (columns first)."""
@@ -735,6 +833,15 @@ class MainWindow(QMainWindow):
                 menu.addAction(
                     tr(Msg.ACTION_DELETE_DERIVED), partial(self.session.remove_derived, name)
                 )
+        indicators = menu.addMenu(tr(Msg.MENU_ADD_TO_INDICATORS))
+        for dock in self.indicator_docks:
+            indicators.addAction(
+                dock.windowTitle(), partial(self._add_to_indicators, list(series_ids), dock)
+            )
+        indicators.addAction(
+            tr(Msg.ACTION_NEW_INDICATORS_PANEL),
+            partial(self._add_to_indicators, list(series_ids), None),
+        )
         aliases = dict.fromkeys(sid.partition("/")[0] for sid in series_ids)
         files = [a for a in aliases if a != DERIVED_ALIAS and self.session.dataset(a)]
         if files:
@@ -889,6 +996,7 @@ class MainWindow(QMainWindow):
         self._flush_companions()
         for dock in list(self.plot_docks):
             dock.close_plot()
+        self.close_indicator_panels()
         for dataset in self.session.file_datasets:
             self._drop_dataset(dataset.alias)
         self.session.set_derived([])
@@ -1055,6 +1163,20 @@ class MainWindow(QMainWindow):
                 )
                 for d in self.plot_docks
             ],
+            indicator_docks=[
+                IndicatorDockConfig(
+                    d.dock_id,
+                    d.windowTitle(),
+                    d.panel.config_copy(),
+                    detached=d.detached,
+                    window_geometry=(
+                        bytes(d.plot_window.saveGeometry().toBase64().data()).decode("ascii")
+                        if d.plot_window is not None
+                        else ""
+                    ),
+                )
+                for d in self.indicator_docks
+            ],
             dock_state=bytes(self.plot_area.saveState().toBase64().data()).decode("ascii"),
             window_state=bytes(self.saveState().toBase64().data()).decode("ascii"),
             annotations=self.session.annotations.all(),
@@ -1210,20 +1332,27 @@ class MainWindow(QMainWindow):
     def _apply_layout_docks(self, layout: Layout) -> None:
         for dock in list(self.plot_docks):
             dock.close_plot()
+        self.close_indicator_panels()
         for dock_cfg in layout.docks:
             self.new_plot(copy.deepcopy(dock_cfg.plot), dock_cfg.dock_id, dock_cfg.title)
+        for ind_cfg in layout.indicator_docks:
+            self.new_indicator_panel(copy.deepcopy(ind_cfg.panel), ind_cfg.dock_id, ind_cfg.title)
         if layout.dock_state:
             self.plot_area.restoreState(QByteArray.fromBase64(layout.dock_state.encode("ascii")))
         if layout.window_state:
             self.restoreState(QByteArray.fromBase64(layout.window_state.encode("ascii")))
-        by_id = {d.dock_id: d for d in self.plot_docks}
-        for dock_cfg in layout.docks:
-            detached = by_id.get(dock_cfg.dock_id)
-            if detached is not None and dock_cfg.detached:
+        by_id: dict[str, DetachableDock] = {
+            d.dock_id: d for d in [*self.plot_docks, *self.indicator_docks]
+        }
+        windows = [(d.dock_id, d.detached, d.window_geometry) for d in layout.docks]
+        windows += [(d.dock_id, d.detached, d.window_geometry) for d in layout.indicator_docks]
+        for dock_id, is_detached, geometry in windows:
+            detached = by_id.get(dock_id)
+            if detached is not None and is_detached:
                 detached.detach()
-                if dock_cfg.window_geometry:
+                if geometry:
                     detached.window_widget().restoreGeometry(
-                        QByteArray.fromBase64(dock_cfg.window_geometry.encode("ascii"))
+                        QByteArray.fromBase64(geometry.encode("ascii"))
                     )
         for dock in self.plot_docks:
             dock.plot.restore_ranges()  # fixed scales kept, automatic ones fit the new data
@@ -1429,7 +1558,7 @@ class MainWindow(QMainWindow):
         data = (layout or self.current_layout()).to_dict()
         data.pop("dock_state", None)
         data.pop("window_state", None)
-        for dock in data.get("docks", []):
+        for dock in [*data.get("docks", []), *data.get("indicator_docks", [])]:
             dock.pop("window_geometry", None)  # moving a detached window is not a change
         return json.dumps(data, sort_keys=True, default=str)
 
@@ -1500,6 +1629,6 @@ class MainWindow(QMainWindow):
         if self._companion_timer.isActive():
             self._companion_timer.stop()
             self.session.save_companions()
-        for dock in self.plot_docks:
+        for dock in [*self.plot_docks, *self.indicator_docks]:
             dock.hide_window()  # detached graphs close with the main window (else the app lives on)
         super().closeEvent(event)
