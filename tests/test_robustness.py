@@ -220,3 +220,22 @@ def test_text_in_the_time_column_of_a_later_chunk(tmp_path: Path, monkeypatch) -
     assert dataset.import_settings.time_column == "time"
     assert dataset.skipped_rows == 1
     np.testing.assert_allclose(dataset.series["a"].y, np.arange(rows))
+
+
+def test_import_error_details_carry_the_original_traceback(tmp_path: Path) -> None:
+    import pandas as pd
+
+    from csvjuggler.data.importer import CsvImportError
+    from csvjuggler.main_window import error_details
+
+    try:
+        try:
+            np.zeros(2).view().setflags(write=False)
+            raise ValueError("output array is read-only")
+        except ValueError as exc:
+            raise CsvImportError(str(exc)) from exc
+    except CsvImportError as exc:
+        details = error_details(exc)
+    assert f"pandas {pd.__version__}" in details and "CsvJuggler " in details
+    assert "ValueError: output array is read-only" in details  # the cause, with its traceback
+    assert "test_import_error_details_carry_the_original_traceback" in details
