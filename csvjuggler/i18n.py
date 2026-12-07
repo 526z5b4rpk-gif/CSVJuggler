@@ -106,6 +106,27 @@ class Msg:
     TIP_SPLIT_RIGHT = "Nouveau graphe à droite, synchronisé en X"
     TIP_SPLIT_DOWN = "Nouveau graphe en dessous, synchronisé en X"
     SPLIT_GROUP = "groupe {index}"
+    ACTION_ZOOM_PLOT = "Graphe zoom X"
+    ACTION_ZOOM_XY_PLOT = "Graphe zoom X/Y"
+    MENU_ZOOM_PLOT = "Créer un graphe zoom X de ce graphe"
+    MENU_ZOOM_XY_PLOT = "Créer un graphe zoom X/Y de ce graphe"
+    TIP_ZOOM_XY_PLOT = (
+        "Nouveau graphe montrant une partie de celui-ci en X et en Y ; un rectangle sur ce "
+        "graphe indique la zone zoomée et se déplace ou se redimensionne à la souris"
+    )
+    TIP_ZOOM_RECT = (
+        "Zone du graphe zoom X/Y : glisser pour la déplacer, tirer les poignées pour la "
+        "redimensionner"
+    )
+    ZOOM_XY_TITLE = "Zoom X/Y — {title}"
+    TIP_ZOOM_PLOT = (
+        "Nouveau graphe montrant une partie de celui-ci ; une bande sur ce graphe "
+        "indique la zone zoomée et se déplace à la souris"
+    )
+    TIP_ZOOM_BAND = (
+        "Zone du graphe zoom : glisser pour la déplacer, tirer les bords pour la redimensionner"
+    )
+    ZOOM_TITLE = "Zoom — {title}"
     ACTION_RENAME = "Renommer…"
     BUTTON_SPLIT = "Diviser"
     BUTTON_WINDOW = "Fenêtre"
