@@ -22,6 +22,8 @@ PlotWindow = DockWindow
 class PlotDock(DetachableDock):
     split_requested = Signal(object, object)
     """``(dock, Qt.Orientation)``: Horizontal → new graph on the right, Vertical → below."""
+    zoom_requested = Signal(object, bool)
+    """A zoom graph of this one is asked for: ``(dock, xy)`` (xy = X/Y zoom, else X only)."""
 
     def __init__(
         self,
@@ -52,6 +54,13 @@ class PlotDock(DetachableDock):
             action = split_menu.addAction(tr(text), partial(self._request_split, orientation))
             action.setToolTip(tr(tip))
             action.setStatusTip(tr(tip))
+        for text, tip, xy in (
+            (Msg.ACTION_ZOOM_PLOT, Msg.TIP_ZOOM_PLOT, False),
+            (Msg.ACTION_ZOOM_XY_PLOT, Msg.TIP_ZOOM_XY_PLOT, True),
+        ):
+            zoom_action = split_menu.addAction(tr(text), partial(self._request_zoom, xy))
+            zoom_action.setToolTip(tr(tip))
+            zoom_action.setStatusTip(tr(tip))
         split_menu.addSeparator()
         split_menu.addAction(tr(Msg.ACTION_SPLIT), self.plot.split).setStatusTip(tr(Msg.TIP_SPLIT))
         split_menu.addAction(
@@ -72,6 +81,9 @@ class PlotDock(DetachableDock):
         self._add_menu_button(tr(Msg.BUTTON_GRAPH), graph_menu)
 
         self.body_layout.addWidget(self.plot)
+
+    def _request_zoom(self, xy: bool) -> None:
+        self.zoom_requested.emit(self, xy)
 
     def _request_split(self, orientation: Qt.Orientation) -> None:
         self.split_requested.emit(self, orientation)

@@ -6,6 +6,7 @@ Widgets apply these objects (``apply_config``) and report every change through
 
 from __future__ import annotations
 
+import copy
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Literal
 
@@ -151,6 +152,10 @@ class PlotConfig:
     legend_position: LegendPosition = "top-left"
     sync_group: str = GLOBAL_SYNC_GROUP
     """Plots sharing a non-empty group name have synchronised X ranges."""
+    zoom_of: str = ""
+    """Dock id of the graph this one zooms into ("" = not a zoom graph)."""
+    zoom_xy: bool = False
+    """Zoom graph: X/Y zoom (rectangle on the source) instead of X only (band)."""
     x_axis: AxisConfig = field(default_factory=lambda: AxisConfig(axis_id=X_AXIS_ID))
     subplots: list[SubplotConfig] = field(default_factory=lambda: [SubplotConfig()])
 
@@ -171,3 +176,31 @@ class PlotConfig:
             SubplotConfig()
         ]
         return cls(**kwargs)
+
+
+RANGE_FIELDS = ("auto_range", "min", "max")
+"""Axis fields that belong to each graph of a zoom pair (each one has its own scale)."""
+
+
+def with_content_of(src: PlotConfig, dst: PlotConfig) -> PlotConfig:
+    """Copy of ``dst`` showing the same content as ``src`` (zoom graph ↔ its source).
+
+    Shared: subplots (ratios, curves, Y axes) and the X axis settings (mode, series, label,
+    format). Kept from ``dst``: title, background, grid, legend, sync group, ``zoom_of`` and
+    the axis ranges (``RANGE_FIELDS``) — a zoom graph has its own X range, and its own Y
+    range for the axes the two graphs already had in common.
+    """
+    result = copy.deepcopy(dst)
+    result.subplots = copy.deepcopy(src.subplots)
+    for i, sub in enumerate(result.subplots):
+        if i >= len(dst.subplots):
+            continue
+        for axis in sub.y_axes:
+            own = dst.subplots[i].axis(axis.axis_id)
+            if own is not None:
+                for name in RANGE_FIELDS:
+                    setattr(axis, name, getattr(own, name))
+    result.x_axis = copy.deepcopy(src.x_axis)
+    for name in RANGE_FIELDS:
+        setattr(result.x_axis, name, getattr(dst.x_axis, name))
+    return result

@@ -253,3 +253,23 @@ def test_new_project_closes_panels(window: MainWindow) -> None:
     window.new_indicator_panel(series_ids=["simple_comma/speed"])
     window.new_project()
     assert window.indicator_docks == []
+
+
+def test_zoom_graphs_and_panels_together(window: MainWindow, tmp_path: Path) -> None:
+    source = window.plot_docks[0]
+    zoom = window.zoom_plot(source, xy=True)
+    zoom.plot.subplots[0].view_box.setRange(xRange=(0.1, 0.2), yRange=(5.0, 25.0), padding=0)
+    panel_dock = window.new_indicator_panel(series_ids=["simple_comma/speed"])
+    panel_dock.detach()
+    window.time_bar.set_position(0.1)
+    assert panel_dock.panel.value_text("simple_comma/speed") == "10.2"
+    path = window.save_layout(tmp_path / "both.cjl.json")
+
+    window.load_layout(path, interactive=False)
+    assert list(window.zoom_links) == [zoom.dock_id]
+    restored_zoom = next(d for d in window.plot_docks if d.dock_id == zoom.dock_id)
+    assert restored_zoom.plot.x_range() == pytest.approx((0.1, 0.2))
+    assert restored_zoom.plot.subplots[0].view_box.viewRange()[1] == pytest.approx([5.0, 25.0])
+    assert len(window.indicator_docks) == 1 and window.indicator_docks[0].detached
+    window.close_all_plots()
+    assert not window.zoom_links and not window.indicator_docks

@@ -72,6 +72,10 @@ class DockConfig:
     """Shown in its own window (outside the main window)."""
     window_geometry: str = ""
     """``QWidget.saveGeometry()`` of that window, base64 (screen, size, maximised…)."""
+    zoom_range: list[float] | None = None
+    """Zoom graph (``plot.zoom_of``): its X range, i.e. the band shown on the source graph."""
+    zoom_y_ranges: list[list[float]] | None = None
+    """X/Y zoom graph: Y range of the main axis of each subplot (the rectangles' heights)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -80,6 +84,8 @@ class DockConfig:
             "plot": self.plot.to_dict(),
             "detached": self.detached,
             "window_geometry": self.window_geometry,
+            "zoom_range": self.zoom_range,
+            "zoom_y_ranges": self.zoom_y_ranges,
         }
 
     @classmethod
@@ -90,7 +96,25 @@ class DockConfig:
             plot=PlotConfig.from_dict(data.get("plot") or {}),
             detached=bool(data.get("detached", False)),
             window_geometry=str(data.get("window_geometry", "")),
+            zoom_range=_float_pair(data.get("zoom_range")),
+            zoom_y_ranges=_float_pairs(data.get("zoom_y_ranges")),
         )
+
+
+def _float_pairs(value: Any) -> list[list[float]] | None:
+    if not isinstance(value, list):
+        return None
+    pairs = [_float_pair(v) for v in value]
+    return None if any(p is None for p in pairs) else [p for p in pairs if p is not None]
+
+
+def _float_pair(value: Any) -> list[float] | None:
+    if isinstance(value, (list, tuple)) and len(value) == 2:
+        try:
+            return [float(value[0]), float(value[1])]
+        except (TypeError, ValueError):
+            return None
+    return None
 
 
 @dataclass

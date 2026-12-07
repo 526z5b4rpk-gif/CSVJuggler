@@ -81,6 +81,7 @@ from csvjuggler.ui.time_slider import TimeSliderBar
 from csvjuggler.ui.timeline import Lane
 from csvjuggler.ui.toolbox import ToolboxPanel
 from csvjuggler.ui.x_sync import XSyncManager
+from csvjuggler.ui.zoom_link import ZoomLink
 from csvjuggler.utils.colors import color_for_index
 
 log = logging.getLogger(__name__)
@@ -174,6 +175,8 @@ class MainWindow(QMainWindow):
         self.x_sync = XSyncManager(self)
         self._indicators_counter = 0
         self.indicator_docks: list[IndicatorDock] = []
+        self.zoom_links: dict[str, ZoomLink] = {}
+        """Zoom graphs (by dock id) and their link to the graph they zoom into."""
 
         self.annotations = AnnotationManager(
             session,
@@ -406,6 +409,7 @@ class MainWindow(QMainWindow):
         dock.plot.activated.connect(lambda d=dock: self._set_current(d))
         dock.closed.connect(self._on_dock_closed)
         dock.split_requested.connect(self.split_plot)
+        dock.zoom_requested.connect(self.zoom_plot)
         dock.plot.config_changed.connect(self.schedule_modified_check)
         dock.title_changed.connect(self.schedule_modified_check)
         dock.plot.config_changed.connect(self.history.schedule)
@@ -428,6 +432,7 @@ class MainWindow(QMainWindow):
         dock.playhead.set_mode(self.tracker_mode)  # type: ignore[arg-type]
         dock.playhead.x = self.time_bar.position
         dock.playhead.set_enabled(self.time_bar.cursor_visible)
+        self._link_zooms()
         self._set_current(dock)
         self.schedule_modified_check()
         self.history.rebase()
@@ -603,6 +608,60 @@ class MainWindow(QMainWindow):
         dock.plot.set_x_range(lo, hi)
         return dock
 
+    def zoom_plot(self, source: PlotDock, xy: bool = False) -> PlotDock:
+        """New graph below ``source`` showing a part of it (same curves, not X-synced).
+
+        ``source`` shows the zoomed range as a band (``xy``: a rectangle per subplot, X and
+        main Y axis); it and the zoom graph's view follow each other (:class:`ZoomLink`).
+        """
+        config = source.plot.config_copy()
+        config.sync_group = ""
+        config.zoom_of = source.dock_id
+        config.zoom_xy = xy
+        config.title = ""
+        config.x_axis.auto_range = True
+        lo, hi = source.plot.x_range()
+        source.attach()
+        dock = self.new_plot(
+            config,
+            title=tr(Msg.ZOOM_XY_TITLE if xy else Msg.ZOOM_TITLE).format(
+                title=source.windowTitle()
+            ),
+            split_from=source,
+            orientation=Qt.Orientation.Vertical,
+        )
+        if xy:  # the middle half of each main Y axis
+            for sub, src_sub in zip(dock.plot.subplots, source.plot.subplots, strict=False):
+                y_lo, y_hi = src_sub.view_box.viewRange()[1]
+                quarter = (y_hi - y_lo) / 4
+                sub.view_box.setYRange(y_lo + quarter, y_hi - quarter, padding=0)
+        center, width = (lo + hi) / 2, (hi - lo) / 5  # a fifth of the visible range
+        dock.plot.subplots[0].view_box.setXRange(center - width / 2, center + width / 2, padding=0)
+        return dock
+
+    def _link_zooms(self) -> None:
+        """Create the missing links between zoom graphs and their source graphs."""
+        by_id = {d.dock_id: d for d in self.plot_docks}
+        for dock in self.plot_docks:
+            source = by_id.get(dock.plot.config.zoom_of)
+            if source is None or source is dock or dock.dock_id in self.zoom_links:
+                continue
+            self.zoom_links[dock.dock_id] = ZoomLink(
+                source.plot, dock.plot, dock.plot.config.zoom_xy, self
+            )
+
+    def _unlink_zooms(self, closed: PlotDock) -> None:
+        link = self.zoom_links.pop(closed.dock_id, None)
+        if link is not None:
+            link.remove()
+            link.deleteLater()
+        for zoom_id, link in list(self.zoom_links.items()):
+            if link.source is closed.plot:  # the zoom graph stays, as an ordinary graph
+                del self.zoom_links[zoom_id]
+                link.zoom.config.zoom_of = ""
+                link.remove()
+                link.deleteLater()
+
     def _split_menu_extension(self, dock: PlotDock) -> Callable[..., None]:
         def extend(menu: QMenu, *_args: object) -> None:
             menu.addAction(
@@ -612,6 +671,8 @@ class MainWindow(QMainWindow):
             menu.addAction(
                 tr(Msg.MENU_SPLIT_DOWN), partial(self.split_plot, dock, Qt.Orientation.Vertical)
             )
+            menu.addAction(tr(Msg.MENU_ZOOM_PLOT), partial(self.zoom_plot, dock, False))
+            menu.addAction(tr(Msg.MENU_ZOOM_XY_PLOT), partial(self.zoom_plot, dock, True))
 
         return extend
 
@@ -646,6 +707,7 @@ class MainWindow(QMainWindow):
         self.history.commit()
         if dock in self.plot_docks:
             self.plot_docks.remove(dock)
+        self._unlink_zooms(dock)
         self.x_sync.unregister(dock.plot)
         self.annotations.unregister_plot(dock.plot)
         if self.current_dock is dock:
@@ -1160,6 +1222,8 @@ class MainWindow(QMainWindow):
                         if d.plot_window is not None
                         else ""
                     ),
+                    zoom_range=(list(d.plot.x_range()) if d.dock_id in self.zoom_links else None),
+                    zoom_y_ranges=self._zoom_y_ranges(d),
                 )
                 for d in self.plot_docks
             ],
@@ -1356,6 +1420,26 @@ class MainWindow(QMainWindow):
                     )
         for dock in self.plot_docks:
             dock.plot.restore_ranges()  # fixed scales kept, automatic ones fit the new data
+        plots = {d.dock_id: d for d in self.plot_docks}
+        for dock_cfg in layout.docks:
+            zoom = plots.get(dock_cfg.dock_id)
+            if zoom is None or zoom.dock_id not in self.zoom_links:
+                continue
+            for sub, (y_lo, y_hi) in zip(
+                zoom.plot.subplots, dock_cfg.zoom_y_ranges or [], strict=False
+            ):
+                if y_hi > y_lo:
+                    sub.view_box.setYRange(y_lo, y_hi, padding=0)
+            if dock_cfg.zoom_range:
+                lo, hi = dock_cfg.zoom_range
+                if hi > lo:
+                    zoom.plot.subplots[0].view_box.setXRange(lo, hi, padding=0)
+
+    def _zoom_y_ranges(self, dock: PlotDock) -> list[list[float]] | None:
+        link = self.zoom_links.get(dock.dock_id)
+        if link is None or not link.xy:
+            return None
+        return [[float(v) for v in sub.view_box.viewRange()[1]] for sub in dock.plot.subplots]
 
     def _update_undo_actions(self) -> None:
         history = self.history
@@ -1560,6 +1644,8 @@ class MainWindow(QMainWindow):
         data.pop("window_state", None)
         for dock in [*data.get("docks", []), *data.get("indicator_docks", [])]:
             dock.pop("window_geometry", None)  # moving a detached window is not a change
+            dock.pop("zoom_range", None)  # neither is panning a zoom graph
+            dock.pop("zoom_y_ranges", None)
         return json.dumps(data, sort_keys=True, default=str)
 
     def mark_saved(self, layout: Layout | None = None) -> None:
