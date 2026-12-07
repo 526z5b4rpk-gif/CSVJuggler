@@ -59,7 +59,7 @@ from csvjuggler.model.session import Session
 from csvjuggler.ui.detachable_dock import DetachableDock
 from csvjuggler.ui.series_tree import SERIES_MIME_TYPE, decode_series_ids
 from csvjuggler.ui.timeline import format_x
-from csvjuggler.utils.colors import next_color
+from csvjuggler.utils.colors import color_for_index, next_color
 
 EditDialog = Callable[[QWidget, IndicatorConfig, Series | None], IndicatorConfig | None]
 """``(parent, config, series) -> new config`` or ``None`` if cancelled."""
@@ -100,7 +100,7 @@ def is_binary(series: Series) -> bool:
     return len(y) > 0 and bool(np.isin(y, (0.0, 1.0)).all())
 
 
-def new_indicator(series: Series, color: str) -> IndicatorConfig:
+def new_indicator(series: Series, color: str | None = None) -> IndicatorConfig:
     """Indicator of a series dropped on a panel: kind and scale guessed from its data."""
     y = np.asarray(series.y, dtype=float)
     y = y[np.isfinite(y)]
@@ -150,6 +150,8 @@ class IndicatorTile(QWidget):
         self.config = config
         self.name = config.series_id
         self.unit = ""
+        self.color = config.color or "#7f7f7f"
+        """Resolved colour (``config.color`` or that of the series in the graphs)."""
         self.value = math.nan
         self.setMinimumSize(TILE_WIDTH - 40, 80)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -157,8 +159,11 @@ class IndicatorTile(QWidget):
     def sizeHint(self) -> QSize:
         return QSize(TILE_WIDTH, TILE_HEIGHT[self.config.kind])
 
-    def set_config(self, config: IndicatorConfig, name: str, unit: str) -> None:
+    def set_config(
+        self, config: IndicatorConfig, name: str, unit: str, color: str | None = None
+    ) -> None:
         self.config, self.name, self.unit = config, name, unit
+        self.color = color or config.color or self.color
         self.setFixedHeight(TILE_HEIGHT[config.kind])
         self.setToolTip(f"{name}\n{config.series_id}")
         self.update()
@@ -184,7 +189,7 @@ class IndicatorTile(QWidget):
         cfg = self.config
         if math.isfinite(self.value) and cfg.in_alarm(self.value):
             return QColor(cfg.alarm_color)
-        return QColor(cfg.color)
+        return QColor(self.color)
 
     # -- drawing --------------------------------------------------------------------------
 
@@ -198,7 +203,7 @@ class IndicatorTile(QWidget):
         p.setBrush(pal.color(QPalette.ColorRole.Base))
         p.drawRoundedRect(frame, 8, 8)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(self.config.color))
+        p.setBrush(QColor(self.color))
         p.drawRoundedRect(QRectF(frame.left(), frame.top() + 8, 4, frame.height() - 16), 2, 2)
 
         inner = frame.adjusted(12, 6, -8, -6)
@@ -367,6 +372,10 @@ class IndicatorPanel(QWidget):
         self.tiles: dict[str, IndicatorTile] = {}
         self.edit_dialog: EditDialog | None = None
         """Opens the settings of an indicator (set by the main window)."""
+        self.graph_color: Callable[[str], str | None] | None = None
+        """Colour of a series in the graphs, if shown there (set by the main window)."""
+        self.color_picker: Callable[[str], str] | None = None
+        """Colour for a series shown in no graph (set by the main window)."""
         self.setAcceptDrops(True)
 
         self.header = QLabel(self)
@@ -476,8 +485,18 @@ class IndicatorPanel(QWidget):
         for ind in self._config.indicators:
             series = self.session.get_series(ind.series_id)
             name = ind.label or (series.label if series else ind.series_id)
-            self.tiles[ind.series_id].set_config(ind, name, series.unit if series else "")
+            unit = series.unit if series else ""
+            self.tiles[ind.series_id].set_config(ind, name, unit, self.color_of(ind))
         self._update_values()
+
+    def color_of(self, ind: IndicatorConfig) -> str:
+        """Own colour, else that of the series in the graphs, else a palette colour."""
+        if ind.color:
+            return ind.color
+        if self.graph_color is not None and (color := self.graph_color(ind.series_id)):
+            return color
+        index = self._config.indicators.index(ind) if ind in self._config.indicators else 0
+        return color_for_index(index)
 
     def _update_values(self) -> None:
         x = self.position
@@ -509,12 +528,19 @@ class IndicatorPanel(QWidget):
             series = self.session.get_series(series_id)
             if series is None or self._config.indicator(series_id) is not None:
                 continue
-            used = [i.color for i in self._config.indicators]
-            self._config.indicators.append(new_indicator(series, next_color(used)))
+            self._config.indicators.append(new_indicator(series, self._new_color(series_id)))
             added.append(series_id)
         if added:
             self._commit()
         return added
+
+    def _new_color(self, series_id: str) -> str | None:
+        """``None`` (follow the graphs) if a graph shows the series, else a fixed colour."""
+        if self.graph_color is not None and self.graph_color(series_id):
+            return None
+        if self.color_picker is not None:
+            return self.color_picker(series_id)
+        return next_color(self.color_of(i) for i in self._config.indicators)
 
     def remove_indicator(self, series_id: str) -> None:
         self._config.indicators = [i for i in self._config.indicators if i.series_id != series_id]

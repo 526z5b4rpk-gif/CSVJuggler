@@ -82,7 +82,7 @@ from csvjuggler.ui.timeline import Lane
 from csvjuggler.ui.toolbox import ToolboxPanel
 from csvjuggler.ui.x_sync import XSyncManager
 from csvjuggler.ui.zoom_link import ZoomLink
-from csvjuggler.utils.colors import color_for_index
+from csvjuggler.utils.colors import color_for_index, series_color
 
 log = logging.getLogger(__name__)
 
@@ -406,6 +406,8 @@ class MainWindow(QMainWindow):
             parent=self.plot_area,
         )
         dock.plot.missing_series_changed.connect(self._on_missing_series)
+        dock.plot.color_picker = self.pick_series_color
+        dock.plot.config_changed.connect(self._refresh_indicator_colors)
         dock.plot.activated.connect(lambda d=dock: self._set_current(d))
         dock.closed.connect(self._on_dock_closed)
         dock.split_requested.connect(self.split_plot)
@@ -532,6 +534,8 @@ class MainWindow(QMainWindow):
             parent=self.plot_area,
         )
         dock.panel.edit_dialog = edit_indicator
+        dock.panel.graph_color = self.graph_series_color
+        dock.panel.color_picker = self.pick_series_color
         dock.closed.connect(self._on_indicator_dock_closed)
         dock.panel.config_changed.connect(self.schedule_modified_check)
         dock.title_changed.connect(self.schedule_modified_check)
@@ -558,6 +562,36 @@ class MainWindow(QMainWindow):
             dock.panel.add_series(series_ids)
         self.schedule_modified_check()
         return dock
+
+    # -- one colour per series ------------------------------------------------------------
+
+    def graph_series_color(self, series_id: str) -> str | None:
+        """Colour of the series in the first graph that shows it."""
+        for dock in self.plot_docks:
+            for curve in dock.plot.config.all_curves():
+                if curve.series_id == series_id:
+                    return curve.color
+        return None
+
+    def series_colors(self) -> dict[str, str]:
+        """Colour of every series shown somewhere: graphs first, then indicators."""
+        colors: dict[str, str] = {}
+        for plot_dock in self.plot_docks:
+            for curve in plot_dock.plot.config.all_curves():
+                colors.setdefault(curve.series_id, curve.color)
+        for ind_dock in self.indicator_docks:
+            for ind in ind_dock.panel.config.indicators:
+                colors.setdefault(ind.series_id, ind_dock.panel.color_of(ind))
+        return colors
+
+    def pick_series_color(self, series_id: str) -> str:
+        """Colour of a series being added: the same as elsewhere, else an unused one."""
+        return series_color(series_id, self.series_colors())
+
+    def _refresh_indicator_colors(self) -> None:
+        """A graph changed (curve added, colour changed…): indicators that follow it too."""
+        for dock in self.indicator_docks:
+            dock.panel.refresh()
 
     def _on_indicator_dock_closed(self, dock: IndicatorDock) -> None:
         if dock in self.indicator_docks:

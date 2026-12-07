@@ -149,6 +149,8 @@ class Msg:
     INDICATOR_LBL_LABEL = "Nom affiché :"
     INDICATOR_LBL_KIND = "Type :"
     INDICATOR_LBL_COLOR = "Couleur :"
+    INDICATOR_SAME_AS_GRAPH = "Comme le graphe"
+    TIP_INDICATOR_SAME_AS_GRAPH = "Prendre la couleur de la série dans les graphes (et la suivre)"
     INDICATOR_LBL_DECIMALS = "Décimales :"
     INDICATOR_LBL_SCALE = "Échelle (min, max) :"
     INDICATOR_LBL_THRESHOLD = "Seuil ON (valeur ≥) :"

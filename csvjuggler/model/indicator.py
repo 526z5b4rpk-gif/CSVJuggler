@@ -39,7 +39,8 @@ class IndicatorConfig:
     kind: IndicatorKind = "value"
     label: str | None = None
     """Shown name; ``None`` = the series' display name."""
-    color: str = "#1f77b4"
+    color: str | None = None
+    """``None`` = the colour of the series in the graphs (follows it)."""
     decimals: int | None = None
     """``None`` = automatic number format."""
     min: float = 0.0

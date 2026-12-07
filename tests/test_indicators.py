@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PySide6.QtWidgets import QPushButton
 
 from csvjuggler.data.analysis import held_value
 from csvjuggler.data.series import Series
@@ -273,3 +274,65 @@ def test_zoom_graphs_and_panels_together(window: MainWindow, tmp_path: Path) -> 
     assert len(window.indicator_docks) == 1 and window.indicator_docks[0].detached
     window.close_all_plots()
     assert not window.zoom_links and not window.indicator_docks
+
+
+# -- one colour per series ------------------------------------------------------------------
+
+
+def test_series_color_reuses_or_picks_unused() -> None:
+    from csvjuggler.utils.colors import DEFAULT_PALETTE, series_color
+
+    known = {"d/a": "#123456", "d/b": DEFAULT_PALETTE[0]}
+    assert series_color("d/a", known) == "#123456"
+    assert series_color("d/c", known) == DEFAULT_PALETTE[1]  # first palette colour unused
+
+
+def test_same_series_same_color_in_every_graph(window: MainWindow) -> None:
+    first = window.plot_docks[0]
+    speed = first.plot.curve_config(0, "simple_comma/speed")
+    assert speed is not None
+    second = window.new_plot()
+    second.plot.add_series(["simple_comma/torque", "simple_comma/speed"])
+    torque = second.plot.curve_config(0, "simple_comma/torque")
+    again = second.plot.curve_config(0, "simple_comma/speed")
+    assert again is not None and again.color == speed.color  # same series, same colour
+    assert torque is not None and torque.color != speed.color  # unused colour, application-wide
+    first.plot.add_series(["simple_comma/torque"])
+    assert first.plot.curve_config(0, "simple_comma/torque").color == torque.color
+
+
+def test_indicators_follow_the_graph_colors(window: MainWindow) -> None:
+    first = window.plot_docks[0]
+    panel = window.new_indicator_panel(series_ids=["simple_comma/speed", "simple_comma/status"])
+    speed = panel.panel.config.indicator("simple_comma/speed")
+    status = panel.panel.config.indicator("simple_comma/status")
+    assert speed.color is None  # follows the graph
+    graph_color = first.plot.curve_config(0, "simple_comma/speed").color
+    assert panel.panel.tiles["simple_comma/speed"].color == graph_color
+
+    curve = first.plot.curve_config(0, "simple_comma/speed")
+    curve.color = "#abcdef"
+    first.plot.set_curve_config(0, curve)  # colour changed in the graph: the tile follows
+    assert panel.panel.tiles["simple_comma/speed"].color == "#abcdef"
+
+    # A series in no graph gets a fixed, unused colour, then reused by a graph.
+    assert status.color is not None and status.color != "#abcdef"
+    first.plot.add_series(["simple_comma/status"])
+    assert first.plot.curve_config(0, "simple_comma/status").color == status.color
+
+
+def test_indicator_own_color_and_back_to_graph(window: MainWindow, qtbot) -> None:
+    from csvjuggler.ui.dialogs.indicator_dialog import IndicatorDialog
+
+    panel = window.new_indicator_panel(series_ids=["simple_comma/speed"]).panel
+    ind = panel.config.indicator("simple_comma/speed")
+    ind.color = "#00ff00"
+    panel.set_indicator(ind)
+    assert panel.tiles["simple_comma/speed"].color == "#00ff00"
+    dialog = IndicatorDialog(panel.config_copy().indicators[0], None)
+    qtbot.addWidget(dialog)
+    next(b for b in dialog.findChildren(QPushButton) if b.text() == "Comme le graphe").click()
+    panel.set_indicator(dialog.result_config())
+    graph = window.plot_docks[0].plot.curve_config(0, "simple_comma/speed").color
+    assert panel.config.indicators[0].color is None
+    assert panel.tiles["simple_comma/speed"].color == graph

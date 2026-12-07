@@ -52,7 +52,13 @@ class IndicatorDialog(DisposableDialog):
         for kind in INDICATOR_KINDS:
             self.kind_combo.addItem(tr(KIND_NAMES[kind]), kind)
         self.kind_combo.setCurrentIndex(max(0, self.kind_combo.findData(config.kind)))
-        self.color_button = ColorButton(config.color, parent=self)
+        self.color_button = ColorButton(config.color, allow_none=True, parent=self)
+        same = QPushButton(tr(Msg.INDICATOR_SAME_AS_GRAPH), self)
+        same.setToolTip(tr(Msg.TIP_INDICATOR_SAME_AS_GRAPH))
+        same.clicked.connect(lambda: self.color_button.set_color(None))
+        color_row = QHBoxLayout()
+        color_row.addWidget(self.color_button)
+        color_row.addWidget(same)
         self.decimals_spin = QSpinBox(self)
         self.decimals_spin.setRange(-1, 12)
         self.decimals_spin.setSpecialValueText(tr(Msg.INDICATOR_AUTO))
@@ -101,7 +107,7 @@ class IndicatorDialog(DisposableDialog):
         form = QFormLayout()
         form.addRow(tr(Msg.INDICATOR_LBL_LABEL), self.label_edit)
         form.addRow(tr(Msg.INDICATOR_LBL_KIND), self.kind_combo)
-        form.addRow(tr(Msg.INDICATOR_LBL_COLOR), self.color_button)
+        form.addRow(tr(Msg.INDICATOR_LBL_COLOR), color_row)
         form.addRow(tr(Msg.INDICATOR_LBL_DECIMALS), self.decimals_spin)
         form.addRow(tr(Msg.INDICATOR_LBL_SCALE), scale_row)
         form.addRow(tr(Msg.INDICATOR_LBL_THRESHOLD), self.threshold_spin)
@@ -160,7 +166,7 @@ class IndicatorDialog(DisposableDialog):
         cfg = self._config
         cfg.label = self.label_edit.text().strip() or None
         cfg.kind = self.kind_combo.currentData()
-        cfg.color = self.color_button.color or cfg.color
+        cfg.color = self.color_button.color  # None = as in the graphs
         decimals = self.decimals_spin.value()
         cfg.decimals = None if decimals < 0 else decimals
         cfg.min, cfg.max = self.min_spin.value(), self.max_spin.value()
