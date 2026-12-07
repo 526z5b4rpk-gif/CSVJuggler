@@ -381,6 +381,9 @@ def ui_font(smooth: bool) -> QFont:
         font.setStyleStrategy(
             QFont.StyleStrategy.PreferAntialias | QFont.StyleStrategy.NoSubpixelAntialias
         )
+    else:  # explicit: QFont() inherits the application font, possibly already smoothed
+        font.setHintingPreference(QFont.HintingPreference.PreferDefaultHinting)
+        font.setStyleStrategy(QFont.StyleStrategy.PreferDefault)
     return font
 
 
