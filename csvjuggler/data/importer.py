@@ -331,8 +331,12 @@ def _read_frame(
     return pd.concat(chunks, ignore_index=True)
 
 
-def _numeric(values: pd.Series) -> np.ndarray:
+def _numeric(values: pd.Series, decimal: str = ".") -> np.ndarray:
     if not pd.api.types.is_numeric_dtype(values):
+        # A text cell (« EOF » trailer…) makes pandas keep the whole column as text, without
+        # applying the decimal comma: convert it here, the text cells becoming NaN.
+        if decimal != ".":
+            values = values.astype(str).str.replace(decimal, ".", regex=False)
         values = pd.to_numeric(values, errors="coerce")
     return values.to_numpy(dtype=np.float64)
 
@@ -382,7 +386,7 @@ def _time_values(values: pd.Series, settings: ImportSettings) -> np.ndarray:
         stamps = _parse_datetimes(values, settings)
         seconds = (stamps - pd.Timestamp("1970-01-01")).dt.total_seconds()
         return seconds.to_numpy(dtype=np.float64)
-    return _numeric(values) * TIME_SCALE.get(settings.time_unit, 1.0)
+    return _numeric(values, settings.decimal) * TIME_SCALE.get(settings.time_unit, 1.0)
 
 
 def _unreadable_times(values: pd.Series, x: np.ndarray) -> int:
@@ -610,7 +614,7 @@ def _build_dataset(
         for (t_col, v_col, _), name in zip(pairs, series_names, strict=True):
             x = _time_values(df[t_col], settings)
             skipped = max(skipped, _unreadable_times(df[t_col], x))
-            add(name, x, _numeric(df[v_col]), units.get(v_col, ""))
+            add(name, x, _numeric(df[v_col], settings.decimal), units.get(v_col, ""))
         dataset.skipped_rows = skipped
         dataset.time_label = "pairs"
     else:
@@ -626,6 +630,6 @@ def _build_dataset(
         for col in names:
             if col == time_col:
                 continue
-            add(col, x, _numeric(df[col]), units.get(col, ""))
+            add(col, x, _numeric(df[col], settings.decimal), units.get(col, ""))
         dataset.time_label = time_col or ""
     return dataset

@@ -239,3 +239,16 @@ def test_import_error_details_carry_the_original_traceback(tmp_path: Path) -> No
     assert f"pandas {pd.__version__}" in details and "CsvJuggler " in details
     assert "ValueError: output array is read-only" in details  # the cause, with its traceback
     assert "test_import_error_details_carry_the_original_traceback" in details
+
+
+@pytest.mark.parametrize("trailer", ["EOF", "EOF;", "EOF\x1a"])
+def test_eof_trailer_line_with_decimal_comma(tmp_path: Path, trailer: str) -> None:
+    """A text line at the end must not make the decimal-comma columns unreadable."""
+    path = tmp_path / "eof.csv"
+    lines = ["Temps;A", *(f"{i * 0.5};{i},5".replace(".", ",") for i in range(300)), trailer]
+    path.write_text("\r\n".join(lines) + "\r\n", encoding="cp1252")
+    dataset = load_csv(path)
+    assert dataset.import_settings.decimal == ","
+    assert dataset.skipped_rows == 1
+    np.testing.assert_allclose(dataset.series["A"].x, np.arange(300) * 0.5)
+    np.testing.assert_allclose(dataset.series["A"].y, np.arange(300) + 0.5)
