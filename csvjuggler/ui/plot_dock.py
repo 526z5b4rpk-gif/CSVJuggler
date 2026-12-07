@@ -55,6 +55,8 @@ class PlotDock(QDockWidget):
     """Emitted with the dock when the user closes it."""
     title_changed = Signal(str)
     split_requested = Signal(object, object)
+    zoom_requested = Signal(object, bool)
+    """A zoom graph of this one is asked for: ``(dock, xy)`` (xy = X/Y zoom, else X only)."""
     """``(dock, Qt.Orientation)``: Horizontal → new graph on the right, Vertical → below."""
 
     def __init__(
@@ -93,6 +95,13 @@ class PlotDock(QDockWidget):
             action = split_menu.addAction(tr(text), partial(self._request_split, orientation))
             action.setToolTip(tr(tip))
             action.setStatusTip(tr(tip))
+        for text, tip, xy in (
+            (Msg.ACTION_ZOOM_PLOT, Msg.TIP_ZOOM_PLOT, False),
+            (Msg.ACTION_ZOOM_XY_PLOT, Msg.TIP_ZOOM_XY_PLOT, True),
+        ):
+            zoom_action = split_menu.addAction(tr(text), partial(self._request_zoom, xy))
+            zoom_action.setToolTip(tr(tip))
+            zoom_action.setStatusTip(tr(tip))
         split_menu.addSeparator()
         split_menu.addAction(tr(Msg.ACTION_SPLIT), self.plot.split).setStatusTip(tr(Msg.TIP_SPLIT))
         split_menu.addAction(
@@ -292,6 +301,9 @@ class PlotDock(QDockWidget):
         """Main window closing: a detached window must not keep the application alive."""
         if self.plot_window is not None:
             self.plot_window.hide()
+
+    def _request_zoom(self, xy: bool) -> None:
+        self.zoom_requested.emit(self, xy)
 
     def _request_split(self, orientation: Qt.Orientation) -> None:
         self.split_requested.emit(self, orientation)
