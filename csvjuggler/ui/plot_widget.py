@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -440,6 +441,9 @@ class PlotWidget(pg.GraphicsLayoutWidget):
         self._applying = False
         self._syncing_x = False
         self.annotation_layer: Any = None
+        self.color_picker: Callable[[str], str] | None = None
+        """Colour of a series added to this graph (set by the main window: the same colour
+        as elsewhere in the application). ``None``: next colour unused in this graph."""
         """Set by the annotation manager (``ui.annotation_items.AnnotationLayer``)."""
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -605,7 +609,10 @@ class PlotWidget(pg.GraphicsLayoutWidget):
             return []
         axis_id = self._new_axis(sub_cfg, ids[0], side) if new_axis else sub_cfg.y_axes[0].axis_id
         for series_id in ids:
-            color = next_color(c.color for c in self._config.all_curves())
+            if self.color_picker is not None:
+                color = self.color_picker(series_id)
+            else:
+                color = next_color(c.color for c in self._config.all_curves())
             sub_cfg.curves.append(CurveConfig(series_id=series_id, color=color, axis_id=axis_id))
         self._commit()
         return ids
