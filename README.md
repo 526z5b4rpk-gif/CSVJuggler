@@ -112,8 +112,10 @@ Il suffit de copier le dossier sur le PC et de lancer `CsvJuggler.exe`.
 3. Dézipper où l'on veut (par exemple `C:\Outils\CsvJuggler`) et lancer `CsvJuggler.exe`.
    On peut l'épingler à la barre des tâches, ou l'associer aux `.csv` par clic droit → « Ouvrir avec ».
 
-Pousser une étiquette de version (`git tag v0.2.0 && git push --tags`) construit aussi l'exe
-et le joint à la « release » GitHub correspondante.
+Publier une version construit aussi l'exe et le joint à la « release » GitHub correspondante :
+soit en poussant une étiquette (`git tag v0.2.0 && git push --tags`), soit depuis GitHub
+(**Releases** → **Draft a new release** → nouvelle étiquette `v0.2.0` → **Publish release**).
+L'étiquette doit commencer par `v` ou `V`.
 
 **Ou sur un PC Windows** où le projet est installé (voir plus haut) :
 

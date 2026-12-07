@@ -1,13 +1,13 @@
 name: Exécutable Windows
 
 # Builds CsvJuggler.exe on a Windows machine of GitHub (PyInstaller does not cross-compile).
-# Run it from the « Actions » tab (« Run workflow »), or push a tag such as v0.2.0.
+# Run it from the « Actions » tab (« Run workflow »), or push a tag such as v0.2.0 (or V0.2.0).
 # The zip is available as an artifact of the run (and attached to the release for a tag).
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    tags: ["v*", "V*"]
 
 permissions:
   contents: write

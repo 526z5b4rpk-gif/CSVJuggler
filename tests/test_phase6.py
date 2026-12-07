@@ -228,6 +228,9 @@ def test_text_bubble_shows_point_coordinates(window: MainWindow) -> None:
 def test_text_bubble_can_be_dragged_with_the_mouse(window: MainWindow, qtbot) -> None:
     dock = window.plot_docks[0]
     view = dock.plot.subplots[0].view_box
+    # A fixed range: only a pan can change it, not an automatic re-fit (window resized by the
+    # platform during the test, seen on Windows).
+    view.disableAutoRange()
     (x0, x1), (y0, y1) = view.viewRange()
     ann = window.annotations.create(
         "text", dock.dock_id, dock.plot, 0, (x0 + x1) / 2, (y0 + y1) / 2, "pic"
