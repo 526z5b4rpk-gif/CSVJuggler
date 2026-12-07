@@ -362,6 +362,36 @@ def app_icon() -> QIcon:
     return icon
 
 
+WINDOWS_FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI"]
+"""Windows 11 font first (finer, closer to macOS), Windows 10 font as fallback."""
+WINDOWS_FONT_SIZE = 9
+
+_smooth_text = True
+
+
+def ui_font(smooth: bool) -> QFont:
+    """Interface font on Windows. ``smooth``: rendered like macOS — grey-level antialiasing
+    instead of ClearType's coloured sub-pixels, and glyphs only snapped vertically to the
+    pixel grid (shapes kept) instead of fully hinted."""
+    font = QFont()
+    font.setFamilies(WINDOWS_FONT_FAMILIES)
+    font.setPointSize(WINDOWS_FONT_SIZE)
+    if smooth:
+        font.setHintingPreference(QFont.HintingPreference.PreferVerticalHinting)
+        font.setStyleStrategy(
+            QFont.StyleStrategy.PreferAntialias | QFont.StyleStrategy.NoSubpixelAntialias
+        )
+    return font
+
+
+def set_smooth_text(app: QApplication, enabled: bool) -> None:
+    """macOS-like text on Windows (no effect elsewhere: macOS already renders it so)."""
+    global _smooth_text
+    _smooth_text = enabled
+    if sys.platform == "win32":
+        app.setFont(ui_font(enabled))
+
+
 def apply_theme(app: QApplication, mode: str = "light") -> str:
     """Apply ``mode`` (``light``, ``dark`` or ``system``); returns the resolved theme.
 
@@ -374,7 +404,7 @@ def apply_theme(app: QApplication, mode: str = "light") -> str:
     app.setStyle("Fusion")
     app.setPalette(palette(_current))
     if sys.platform == "win32":
-        app.setFont(QFont("Segoe UI", 9))
+        app.setFont(ui_font(_smooth_text))
         _set_windows_app_id()
     missing = [n for n in ("switch_on.svg", "switch_on_dark.svg") if not (ASSETS / n).is_file()]
     if missing:

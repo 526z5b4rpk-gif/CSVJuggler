@@ -685,6 +685,17 @@ class PlotWidget(pg.GraphicsLayoutWidget):
 
     # -- X range --------------------------------------------------------------------------
 
+    def set_antialias(self, enabled: bool) -> None:
+        """Smooth (antialiased) curves or not, for the existing curve items.
+
+        New items take pyqtgraph's ``antialias`` option, set by the main window."""
+        for sub in self.subplots:
+            for item in sub.items.values():
+                item.opts["antialias"] = enabled
+                for child in (item.curve, item.scatter):
+                    child.opts["antialias"] = enabled
+                    child.update()
+
     def x_range(self) -> tuple[float, float]:
         lo, hi = self.subplots[0].view_box.viewRange()[0]
         return float(lo), float(hi)
