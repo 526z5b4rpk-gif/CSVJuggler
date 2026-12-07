@@ -202,3 +202,53 @@ def test_write_atomic_removes_temp_file_on_failure(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         write_atomic(target, "data")
     assert not (tmp_path / "target.tmp").exists()
+
+
+def test_text_in_the_time_column_of_a_later_chunk(tmp_path: Path, monkeypatch) -> None:
+    """Chunks of different types are joined as ``object``: its rows must still be counted.
+
+    (With pandas 3, ``to_numpy()`` may return a read-only array: « output array is read-only ».)
+    """
+    from csvjuggler.data import importer
+
+    monkeypatch.setattr(importer, "CHUNK_ROWS", 100)
+    rows = importer.SNIFF_LINES + 150  # the trailer is read in a later chunk, after detection
+    path = tmp_path / "trailer.csv"
+    lines = ["time,a", *(f"{i * 0.5},{i}" for i in range(rows)), "FIN,0"]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    dataset = load_csv(path)
+    assert dataset.import_settings.time_column == "time"
+    assert dataset.skipped_rows == 1
+    np.testing.assert_allclose(dataset.series["a"].y, np.arange(rows))
+
+
+def test_import_error_details_carry_the_original_traceback(tmp_path: Path) -> None:
+    import pandas as pd
+
+    from csvjuggler.data.importer import CsvImportError
+    from csvjuggler.main_window import error_details
+
+    try:
+        try:
+            np.zeros(2).view().setflags(write=False)
+            raise ValueError("output array is read-only")
+        except ValueError as exc:
+            raise CsvImportError(str(exc)) from exc
+    except CsvImportError as exc:
+        details = error_details(exc)
+    assert f"pandas {pd.__version__}" in details and "CsvJuggler " in details
+    assert "ValueError: output array is read-only" in details  # the cause, with its traceback
+    assert "test_import_error_details_carry_the_original_traceback" in details
+
+
+@pytest.mark.parametrize("trailer", ["EOF", "EOF;", "EOF\x1a"])
+def test_eof_trailer_line_with_decimal_comma(tmp_path: Path, trailer: str) -> None:
+    """A text line at the end must not make the decimal-comma columns unreadable."""
+    path = tmp_path / "eof.csv"
+    lines = ["Temps;A", *(f"{i * 0.5};{i},5".replace(".", ",") for i in range(300)), trailer]
+    path.write_text("\r\n".join(lines) + "\r\n", encoding="cp1252")
+    dataset = load_csv(path)
+    assert dataset.import_settings.decimal == ","
+    assert dataset.skipped_rows == 1
+    np.testing.assert_allclose(dataset.series["A"].x, np.arange(300) * 0.5)
+    np.testing.assert_allclose(dataset.series["A"].y, np.arange(300) + 0.5)

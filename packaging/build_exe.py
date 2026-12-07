@@ -81,6 +81,8 @@ def main() -> int:
         *(("--icon", str(ico)) if sys.platform == "win32" else ()),
         "--add-data",
         f"{assets}{os.pathsep}csvjuggler/ui/assets",
+        # Version number shown in error details (importlib.metadata).
+        *("--copy-metadata", "csvjuggler"),
         # Not used by CsvJuggler: keep the folder smaller.
         *("--exclude-module", "tkinter"),
         *("--exclude-module", "matplotlib"),

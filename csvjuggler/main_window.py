@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import importlib.metadata
 import itertools
 import json
 import logging
 import math
+import platform
+import traceback
 from collections.abc import Callable, Iterable
 from functools import partial
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pyqtgraph.exporters
 from PySide6.QtCore import QByteArray, QPoint, QRectF, QSettings, Qt, QTimer
 from PySide6.QtGui import (
@@ -104,6 +109,22 @@ def _load(
     path: Path, settings: ImportSettings | None, alias: str, report: ProgressCallback
 ) -> Dataset:
     return load_csv(path, settings, alias, report)
+
+
+def error_details(exc: BaseException) -> str:
+    """Versions and full traceback (with the original cause) of an error, for a bug report."""
+    versions = (
+        f"CsvJuggler {_app_version()} — Python {platform.python_version()} — "
+        f"pandas {pd.__version__} — numpy {np.__version__} — {platform.platform()}"
+    )
+    return versions + "\n\n" + "".join(traceback.format_exception(exc))
+
+
+def _app_version() -> str:
+    try:
+        return importlib.metadata.version("csvjuggler")
+    except importlib.metadata.PackageNotFoundError:
+        return "?"
 
 
 def _render_svg(widget: QWidget, path: Path) -> None:
@@ -841,12 +862,17 @@ class MainWindow(QMainWindow):
             )
 
     def _import_error(self, path: Path, exc: Exception) -> None:
-        log.error("Import failed for %s: %s", path, exc)
-        QMessageBox.warning(
-            self,
+        details = error_details(exc)
+        log.error("Import failed for %s: %s\n%s", path, exc, details)
+        box = QMessageBox(
+            QMessageBox.Icon.Warning,
             tr(Msg.IMPORT_ERROR_TITLE),
             tr(Msg.IMPORT_ERROR_TEXT).format(path=path, error=exc),
+            QMessageBox.StandardButton.Ok,
+            self,
         )
+        box.setDetailedText(details)  # « Afficher les détails… »: what to send with a bug report
+        box.exec()
 
     def reload_all(self) -> None:
         """Re-read every file with its import settings; graphs are kept."""
