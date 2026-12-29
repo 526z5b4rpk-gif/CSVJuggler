@@ -179,6 +179,10 @@ Les règles du projet (architecture, conventions, décisions techniques) sont da
 - **Graphe dans sa propre fenêtre** : « Fenêtre ▾ » dans la barre du graphe → Détacher (ou double-clic sur le titre du graphe),
   Plein écran (F11, Échap pour sortir), moitié gauche/droite de l'écran, ou un autre écran. Sous Windows, la fenêtre détachée
   s'accroche comme les autres applications (glisser vers un bord de l'écran, ou Win+←/→/↑). Le bouton fermer de la fenêtre remet le graphe dans la fenêtre principale.
+- **Réduire un graphe (réserve)** : bouton « Réduire » du graphe ou `Ctrl+M`. Le graphe passe en vignette dans la « Réserve », sous les graphes,
+  sans rien perdre (courbes, réglages, annotations) ; il est enregistré avec le projet. Clic sur la vignette : il revient à sa place.
+  Glisser la vignette sur un graphe : le placer à gauche, à droite, au-dessus, en dessous, ou en onglet (au milieu).
+  Clic droit → « Fermer définitivement ». Marche aussi avec les panneaux d'indicateurs.
 - **Annuler / Rétablir** : `Ctrl+Z` / `Ctrl+Maj+Z` (ou `Ctrl+Y`), menu Édition — annotations et réglages des graphes.
 - **Fermer un fichier** : Fichier → Fermer un fichier, ou clic droit sur une série du fichier dans l'arbre. **Repartir de zéro** : Fichier → Nouveau projet (`Ctrl+Maj+N`) — ferme tout, et le logiciel ne rouvrira plus l'ancien projet au démarrage.
 - **Mode sombre** : Fenêtre → Thème → Clair, Sombre ou Système.

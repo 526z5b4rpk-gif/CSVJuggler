@@ -80,6 +80,8 @@ class DockConfig:
     """Shown in its own window (outside the main window)."""
     window_geometry: str = ""
     """``QWidget.saveGeometry()`` of that window, base64 (screen, size, maximised…)."""
+    stored: bool = False
+    """Put aside in the shelf (see ``ui/shelf.py``)."""
     zoom_range: list[float] | None = None
     """Zoom graph (``plot.zoom_of``): its X range, i.e. the band shown on the source graph."""
     zoom_y_ranges: list[list[float]] | None = None
@@ -92,6 +94,7 @@ class DockConfig:
             "plot": self.plot.to_dict(),
             "detached": self.detached,
             "window_geometry": self.window_geometry,
+            "stored": self.stored,
             "zoom_range": self.zoom_range,
             "zoom_y_ranges": self.zoom_y_ranges,
         }
@@ -104,6 +107,7 @@ class DockConfig:
             plot=PlotConfig.from_dict(data.get("plot") or {}),
             detached=bool(data.get("detached", False)),
             window_geometry=str(data.get("window_geometry", "")),
+            stored=bool(data.get("stored", False)),
             zoom_range=_float_pair(data.get("zoom_range")),
             zoom_y_ranges=_float_pairs(data.get("zoom_y_ranges")),
         )
@@ -133,6 +137,7 @@ class IndicatorDockConfig:
     detached: bool = False
     window_geometry: str = ""
     """``QWidget.saveGeometry()`` of its own window, base64 (see ``DockConfig``)."""
+    stored: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -141,6 +146,7 @@ class IndicatorDockConfig:
             "panel": self.panel.to_dict(),
             "detached": self.detached,
             "window_geometry": self.window_geometry,
+            "stored": self.stored,
         }
 
     @classmethod
@@ -151,6 +157,7 @@ class IndicatorDockConfig:
             panel=IndicatorPanelConfig.from_dict(data.get("panel") or {}),
             detached=bool(data.get("detached", False)),
             window_geometry=str(data.get("window_geometry", "")),
+            stored=bool(data.get("stored", False)),
         )
 
 

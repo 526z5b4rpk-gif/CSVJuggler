@@ -692,4 +692,5 @@ class IndicatorDock(DetachableDock):
         panel_menu.addAction(tr(Msg.INDICATOR_CLOSE), self.close_plot)
         self.panel_menu = panel_menu
         self._add_menu_button(tr(Msg.BUTTON_PANEL), panel_menu)
+        self._add_stash_button()
         self.body_layout.addWidget(self.panel, 1)
