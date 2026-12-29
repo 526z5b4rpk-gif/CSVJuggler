@@ -52,6 +52,21 @@ class ZoomRect(pg.ROI):
         ):
             self.addScaleHandle(pos, center)
 
+    def dismantle(self) -> None:
+        """Release the handles of a removed rectangle.
+
+        Left to the garbage collector, a handle is destroyed after its rectangle has begun
+        to be, and tells it so (``itemChange``): crash.
+        """
+        for info in self.handles:
+            handle = info["item"]
+            with contextlib.suppress(RuntimeError):
+                handle.disconnectROI(self)
+                handle.setParentItem(None)
+                if handle.scene() is not None:
+                    handle.scene().removeItem(handle)
+        self.handles.clear()
+
     def paint(self, p: Any, opt: Any, widget: Any) -> None:
         w, h = self.state["size"]
         p.fillRect(QRectF(0, 0, w, h).normalized(), self._brush)
@@ -121,6 +136,8 @@ class ZoomLink(QObject):
                 item.sigRegionChanged.disconnect(self._on_item_changed)
             with contextlib.suppress(RuntimeError):
                 view.removeItem(item)
+            if isinstance(item, ZoomRect):
+                item.dismantle()
         self.regions.clear()
 
     def _connect_zoom_views(self) -> None:

@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 from csvjuggler.data import scope_importer
-from csvjuggler.data.dataset import Dataset
+from csvjuggler.data.dataset import Dataset, default_alias, is_default_alias
 from csvjuggler.data.series import Series
 
 log = logging.getLogger(__name__)
@@ -521,11 +521,6 @@ def analyze(path: str | Path, settings: ImportSettings | None = None) -> ImportP
     )
 
 
-def default_alias(path: str | Path) -> str:
-    """Default dataset alias: the file name without extension, without ``/``."""
-    return Path(path).stem.replace("/", "_") or "dataset"
-
-
 def load_csv(
     path: str | Path,
     settings: ImportSettings | None = None,
@@ -588,7 +583,12 @@ def _build_dataset(
     alias: str,
 ) -> Dataset:
     """Turn the data frame read from ``path`` into series."""
-    dataset = Dataset(alias=alias, path=path.resolve(), import_settings=settings)
+    dataset = Dataset(
+        alias=alias,
+        path=path.resolve(),
+        import_settings=settings,
+        named_after_file=is_default_alias(alias, path),
+    )
 
     def add(name: str, x: np.ndarray, y: np.ndarray, unit: str) -> None:
         mask = np.isfinite(x) & np.isfinite(y)

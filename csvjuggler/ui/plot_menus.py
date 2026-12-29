@@ -167,7 +167,7 @@ class PlotController(QObject):
 
     def series_choices(self) -> list[tuple[str, str]]:
         return [
-            (f"{ds.alias} / {s.label}", s.id)
+            (f"{self.plot.session.dataset_label(ds.alias)} / {s.label}", s.id)
             for ds in self.plot.session.datasets
             for s in ds.series.values()
         ]

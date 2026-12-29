@@ -25,13 +25,14 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetricsF,
+    QIcon,
     QPainter,
     QPainterPath,
     QPainterPathStroker,
     QPen,
     QTransform,
 )
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from csvjuggler.data.analysis import format_number
 from csvjuggler.i18n import Msg, tr
@@ -954,6 +955,10 @@ class AnnotationLayer:
             self._remove(key)
 
 
+def annotation_icon(kind: AnnotationKind) -> QIcon:
+    return theme.drawn_icon(f"annotation_{kind}")
+
+
 class AnnotationManager(QObject):
     """Places annotations on graphs and turns user interaction into store updates."""
 
@@ -1238,6 +1243,7 @@ class AnnotationManager(QObject):
         def extend(menu: QMenu, plot: PlotWidget, subplot: int, scene_pos: QPointF) -> None:
             point = plot.subplots[subplot].view_box.mapSceneToView(scene_pos)
             sub_menu = menu.addMenu(tr(Msg.MENU_ADD_ANNOTATION))
+            sub_menu.setIcon(annotation_icon("text"))
             kinds: tuple[tuple[str, AnnotationKind], ...] = (
                 (Msg.ANN_TEXT, "text"),
                 (Msg.ANN_VLINE, "vline"),
@@ -1246,6 +1252,7 @@ class AnnotationManager(QObject):
             )
             for text, kind in kinds:
                 sub_menu.addAction(
+                    annotation_icon(kind),
                     tr(text),
                     partial(
                         self._create_interactive, kind, dock_id, plot, subplot, point.x(), point.y()
@@ -1281,11 +1288,12 @@ class AnnotationManager(QObject):
         create = self._create_bubble_interactive if kind == "bubble" else self._create_delta
         if len(curves) == 1:
             menu.addAction(
+                annotation_icon(kind),
                 tr(on_curve).format(name=plot.series_label(curves[0])),
                 partial(create, dock_id, plot, subplot, curves[0].series_id, x),
             )
             return
-        sub_menu = menu.addMenu(tr(generic))
+        sub_menu = menu.addMenu(annotation_icon(kind), tr(generic))
         sub_menu.setEnabled(bool(curves))
         for curve in curves:
             sub_menu.addAction(
@@ -1327,10 +1335,49 @@ class AnnotationManager(QObject):
         else:
             self._create_interactive(kind, dock_id, plot, subplot, x, y)
 
+    def place(
+        self,
+        kind: AnnotationKind,
+        dock_id: str,
+        plot: PlotWidget,
+        subplot: int,
+        press: QPointF,
+        release: QPointF,
+    ) -> bool:
+        """Add ``kind`` where the user clicked, or from ``press`` to ``release`` (scene) for a
+        region and a Δ. False: there is no curve to attach it to."""
+        view = plot.subplots[subplot].view_box
+        start, end = view.mapSceneToView(press), view.mapSceneToView(release)
+        dragged = abs(release.x() - press.x()) >= QApplication.startDragDistance()
+        if kind in ("bubble", "delta"):
+            series_id = plot.subplots[subplot].curve_near(press, max_px=math.inf)
+            if series_id is None:
+                return False
+            if kind == "bubble":
+                self._create_bubble_interactive(dock_id, plot, subplot, series_id, start.x())
+                return True
+            ann = self.create_delta(dock_id, plot, subplot, series_id, start.x())
+            if ann is not None and dragged:
+                self.set_delta_points(ann.id, series_id, start.x(), series_id, end.x())
+            return ann is not None
+        span = (min(start.x(), end.x()), max(start.x(), end.x())) if dragged else None
+        self._create_interactive(kind, dock_id, plot, subplot, start.x(), start.y(), span)
+        return True
+
     def _create_interactive(
-        self, kind: AnnotationKind, dock_id: str, plot: PlotWidget, subplot: int, x: float, y: float
+        self,
+        kind: AnnotationKind,
+        dock_id: str,
+        plot: PlotWidget,
+        subplot: int,
+        x: float,
+        y: float,
+        span: tuple[float, float] | None = None,
     ) -> None:
         ann = self.create(kind, dock_id, plot, subplot, x, y, tr(Msg.ANN_DEFAULT_TEXT))
+        if kind == "region" and span is not None:
+            self.move(ann.id, span[0], y, span[1])
+            ann = self.store.get(ann.id) or ann
         if self._edit_dialog is not None:
             result = self._edit_dialog(copy.deepcopy(ann), plot.window())
             if result is None:

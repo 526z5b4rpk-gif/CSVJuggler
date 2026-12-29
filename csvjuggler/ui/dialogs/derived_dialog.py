@@ -85,7 +85,7 @@ class DerivedDialog(DisposableDialog):
             for s in ds.series.values():
                 if s.id == f"calc/{self._config.name}" and self._config.name:
                     continue  # a series cannot use itself
-                combo.addItem(f"{ds.alias} / {s.label}", s.id)
+                combo.addItem(f"{self.session.dataset_label(ds.alias)} / {s.label}", s.id)
         if series_id:
             combo.setCurrentIndex(max(0, combo.findData(series_id)))
         return combo

@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 from csvjuggler.i18n import Msg, tr
 from csvjuggler.model.annotation import AnnotationKind
 from csvjuggler.model.plot_config import X_AXIS_ID, CurveConfig, PlotConfig
-from csvjuggler.ui.annotation_items import AnnotationManager
+from csvjuggler.ui.annotation_items import AnnotationManager, annotation_icon
 from csvjuggler.ui.dialogs.annotation_dialog import KIND_NAMES
 from csvjuggler.ui.dialogs.curve_settings_dialog import CurveSettingsWidget
 from csvjuggler.ui.dialogs.plot_settings_dialog import PlotGeneralWidget
@@ -127,8 +127,9 @@ class ToolboxPanel(QWidget):
         for index, (text, kind) in enumerate(ADD_KINDS):
             button = QPushButton(tr(text), add_box)
             button.clicked.connect(partial(self.add_annotation, kind))
-            grid.addWidget(button, index // 2, index % 2)
+            grid.addWidget(button, index, 0)  # one column: two do not fit the panel
             self.add_buttons[kind] = button
+        self.refresh_icons()
         ann_layout.addWidget(add_box)
         hint = QLabel(tr(Msg.TOOLBOX_ADD_HINT), ann_page)
         hint.setWordWrap(True)
@@ -282,6 +283,10 @@ class ToolboxPanel(QWidget):
             self.dock.plot.remove_curve(key[1], key[0])
 
     # -- annotations section --------------------------------------------------------------
+
+    def refresh_icons(self) -> None:
+        for _text, kind in ADD_KINDS:
+            self.add_buttons[kind].setIcon(annotation_icon(kind))
 
     def add_annotation(self, kind: AnnotationKind) -> None:
         """Add ``kind`` at the centre of the view of the selected curve's subplot."""

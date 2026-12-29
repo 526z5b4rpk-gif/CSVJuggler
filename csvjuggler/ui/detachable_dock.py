@@ -1,15 +1,16 @@
 """Base of the docks of the graph area (graphs, indicator panels).
 
 Such a dock can leave the main window for a real window of its own (:class:`DockWindow`),
-go full screen, take half of a screen, move to another screen, be renamed and closed.
+go full screen, take half of a screen, move to another screen, be renamed and closed. It can
+also be stored (hidden, see ``ui/shelf.py``) and shown again where it was.
 """
 
 from __future__ import annotations
 
 from functools import partial
 
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt, Signal
-from PySide6.QtGui import QCloseEvent, QGuiApplication, QKeySequence, QScreen, QShortcut
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QCloseEvent, QGuiApplication, QKeySequence, QPixmap, QScreen, QShortcut
 from PySide6.QtWidgets import (
     QDockWidget,
     QInputDialog,
@@ -55,6 +56,8 @@ class DetachableDock(QDockWidget):
     closed = Signal(object)
     """Emitted with the dock when the user closes it."""
     title_changed = Signal(str)
+    stored_changed = Signal(object)
+    """Emitted with the dock when it is stored or shown again."""
     rename_title = Msg.RENAME_PLOT_TITLE
     rename_label = Msg.RENAME_PLOT_LABEL
 
@@ -68,6 +71,10 @@ class DetachableDock(QDockWidget):
         self._closing = False
         self.plot_window: DockWindow | None = None
         """The dock's own window while detached."""
+        self.stored = False
+        """Put aside in the shelf: alive but hidden."""
+        self.presenting = False
+        self._thumbnail = QPixmap()
         self.toolbar = QToolBar(self)
         self.toolbar.setMovable(False)
         self.window_menu = QMenu(self)
@@ -81,6 +88,7 @@ class DetachableDock(QDockWidget):
         self.body_layout.addWidget(self.toolbar)
         self.setWidget(self.body)
 
+        self._body_shortcuts: list[QShortcut] = []
         # F11 = full screen, Esc = leave full screen (on the body: works in both places).
         for key, slot in (
             (Qt.Key.Key_F11, self.toggle_full_screen),
@@ -89,6 +97,30 @@ class DetachableDock(QDockWidget):
             shortcut = QShortcut(QKeySequence(key), self.body)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(slot)
+            self._body_shortcuts.append(shortcut)
+
+    def set_presenting(self, presenting: bool) -> None:
+        """Content only (no toolbar, no close button) during a presentation."""
+        self.presenting = presenting
+        self.toolbar.setVisible(not presenting)
+        movable = (
+            QDockWidget.DockWidgetFeature.DockWidgetMovable
+            | QDockWidget.DockWidgetFeature.DockWidgetClosable
+        )
+        self.setFeatures(
+            QDockWidget.DockWidgetFeature.NoDockWidgetFeatures if presenting else movable
+        )
+        self.set_shortcuts_enabled(not presenting)
+
+    def set_shortcuts_enabled(self, enabled: bool) -> None:
+        """Off while Esc has another meaning (it would be ambiguous)."""
+        for shortcut in self._body_shortcuts:
+            shortcut.setEnabled(enabled and not self.presenting)
+
+    def _add_stash_button(self) -> None:
+        action = self.toolbar.addAction(tr(Msg.ACTION_STASH), self.stash)
+        action.setToolTip(tr(Msg.TIP_STASH))
+        action.setStatusTip(tr(Msg.TIP_STASH))
 
     def _add_menu_button(self, text: str, menu: QMenu) -> QToolButton:
         button = QToolButton(self.toolbar)
@@ -97,6 +129,55 @@ class DetachableDock(QDockWidget):
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.toolbar.addWidget(button)
         return button
+
+    # -- shelf ----------------------------------------------------------------------------
+
+    def stash(self) -> None:
+        """Hide the dock (or its window) without closing it.
+
+        Qt keeps the place of a hidden dock, so :meth:`unstash` puts it back there.
+        """
+        if self.stored:
+            return
+        self.stored = True
+        if self.isVisible() or self.plot_window is not None:
+            self._thumbnail = self.body.grab()  # as it was on screen
+        (self.plot_window or self).hide()
+        # Otherwise offered (ticked = shown) by the context menu of the graph area.
+        self.toggleViewAction().setVisible(False)
+        self.stored_changed.emit(self)
+
+    def unstash(self) -> None:
+        """Show the dock again, where it was."""
+        if not self.stored:
+            return
+        self.stored = False
+        self.toggleViewAction().setVisible(True)
+        if self.plot_window is not None:
+            self.plot_window.show()
+            self.plot_window.raise_()
+            self.plot_window.activateWindow()
+        else:
+            self.show()
+            self.raise_()
+        self.stored_changed.emit(self)
+
+    def thumbnail(self, size: QSize) -> QPixmap:
+        """Small picture of the content (``size`` in logical pixels)."""
+        if self._thumbnail.isNull():
+            self._thumbnail = self.body.grab()
+        ratio = self.devicePixelRatioF()
+        pixmap = self._thumbnail.scaled(
+            size * ratio,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        pixmap.setDevicePixelRatio(ratio)
+        return pixmap
+
+    def forget_thumbnail(self) -> None:
+        """The content changed while stored: draw the picture again when needed."""
+        self._thumbnail = QPixmap()
 
     # -- separate window ------------------------------------------------------------------
 
@@ -113,6 +194,7 @@ class DetachableDock(QDockWidget):
 
     def detach(self) -> None:
         """Move the graph to its own top-level window."""
+        self.unstash()
         if self.plot_window is not None:
             return
         size = self.size()
@@ -133,6 +215,7 @@ class DetachableDock(QDockWidget):
 
     def attach(self) -> None:
         """Put the graph back into the main window."""
+        self.unstash()
         window = self.plot_window
         if window is None:
             return
@@ -209,6 +292,7 @@ class DetachableDock(QDockWidget):
             menu.addAction(tr(Msg.ACTION_ATTACH), self.attach)
         else:
             menu.addAction(tr(Msg.ACTION_DETACH), self.detach)
+        menu.addAction(tr(Msg.ACTION_STASH), self.stash).setStatusTip(tr(Msg.TIP_STASH))
         full = menu.addAction(tr(Msg.ACTION_FULL_SCREEN), self.toggle_full_screen)
         full.setCheckable(True)
         full.setChecked(self.is_full_screen())
@@ -267,7 +351,7 @@ class DetachableDock(QDockWidget):
 
     def event(self, event: QEvent) -> bool:
         # Double click on the title bar: detach (the dock is not floatable).
-        if event.type() == QEvent.Type.MouseButtonDblClick:
+        if event.type() == QEvent.Type.MouseButtonDblClick and not self.presenting:
             widget = self.widget()
             title_bottom = widget.geometry().top() if widget is not None else 0
             if event.position().y() < title_bottom:  # type: ignore[attr-defined]

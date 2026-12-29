@@ -18,10 +18,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from csvjuggler.data.dataset import is_default_alias
 from csvjuggler.data.importer import ImportSettings
 from csvjuggler.model.annotation import Annotation, write_atomic
 from csvjuggler.model.indicator import IndicatorPanelConfig
 from csvjuggler.model.plot_config import PlotConfig
+from csvjuggler.model.view import View
 
 log = logging.getLogger(__name__)
 
@@ -39,20 +41,27 @@ class DatasetRef:
     alias: str
     path: str
     import_settings: ImportSettings = field(default_factory=ImportSettings)
+    named_after_file: bool = True
+    """See ``Dataset.named_after_file``."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "alias": self.alias,
             "path": self.path,
             "import_settings": self.import_settings.to_dict(),
+            "named_after_file": self.named_after_file,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DatasetRef:
+        alias, path = str(data["alias"]), str(data.get("path", ""))
+        # Older files do not say: compare the alias with the file name (none in a template).
+        guess = not path or is_default_alias(alias, path)
         return cls(
-            alias=str(data["alias"]),
-            path=str(data.get("path", "")),
+            alias=alias,
+            path=path,
             import_settings=ImportSettings.from_dict(data.get("import_settings") or {}),
+            named_after_file=bool(data.get("named_after_file", guess)),
         )
 
     def candidate_paths(self, layout_dir: Path | None) -> list[Path]:
@@ -72,6 +81,8 @@ class DockConfig:
     """Shown in its own window (outside the main window)."""
     window_geometry: str = ""
     """``QWidget.saveGeometry()`` of that window, base64 (screen, size, maximised…)."""
+    stored: bool = False
+    """Put aside in the shelf (see ``ui/shelf.py``)."""
     zoom_range: list[float] | None = None
     """Zoom graph (``plot.zoom_of``): its X range, i.e. the band shown on the source graph."""
     zoom_y_ranges: list[list[float]] | None = None
@@ -84,6 +95,7 @@ class DockConfig:
             "plot": self.plot.to_dict(),
             "detached": self.detached,
             "window_geometry": self.window_geometry,
+            "stored": self.stored,
             "zoom_range": self.zoom_range,
             "zoom_y_ranges": self.zoom_y_ranges,
         }
@@ -96,6 +108,7 @@ class DockConfig:
             plot=PlotConfig.from_dict(data.get("plot") or {}),
             detached=bool(data.get("detached", False)),
             window_geometry=str(data.get("window_geometry", "")),
+            stored=bool(data.get("stored", False)),
             zoom_range=_float_pair(data.get("zoom_range")),
             zoom_y_ranges=_float_pairs(data.get("zoom_y_ranges")),
         )
@@ -125,6 +138,7 @@ class IndicatorDockConfig:
     detached: bool = False
     window_geometry: str = ""
     """``QWidget.saveGeometry()`` of its own window, base64 (see ``DockConfig``)."""
+    stored: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -133,6 +147,7 @@ class IndicatorDockConfig:
             "panel": self.panel.to_dict(),
             "detached": self.detached,
             "window_geometry": self.window_geometry,
+            "stored": self.stored,
         }
 
     @classmethod
@@ -143,6 +158,7 @@ class IndicatorDockConfig:
             panel=IndicatorPanelConfig.from_dict(data.get("panel") or {}),
             detached=bool(data.get("detached", False)),
             window_geometry=str(data.get("window_geometry", "")),
+            stored=bool(data.get("stored", False)),
         )
 
 
@@ -159,6 +175,8 @@ class Layout:
     annotations: list[Annotation] = field(default_factory=list)
     derived: list[dict[str, Any]] = field(default_factory=list)
     """Derived series definitions (see ``data.derived``)."""
+    views: list[View] = field(default_factory=list)
+    """Views of the presentation, in order."""
     template: bool = False
     """A template: no file paths, no annotations (see :meth:`as_template`)."""
 
@@ -173,6 +191,7 @@ class Layout:
             "window_state": self.window_state,
             "annotations": [a.to_dict() for a in self.annotations],
             "derived": list(self.derived),
+            "views": [v.to_dict() for v in self.views],
         }
 
     @classmethod
@@ -189,6 +208,7 @@ class Layout:
             window_state=str(data.get("window_state", "")),
             annotations=[Annotation.from_dict(a) for a in data.get("annotations", [])],
             derived=list(data.get("derived", [])),
+            views=[View.from_dict(v) for v in data.get("views", [])],
             template=bool(data.get("template", False)),
         )
 

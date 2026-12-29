@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Literal
 
 import pyqtgraph as pg
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -31,6 +31,7 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
 )
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
 log = logging.getLogger(__name__)
@@ -367,6 +368,23 @@ WINDOWS_FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI"]
 WINDOWS_FONT_SIZE = 9
 
 _smooth_text = True
+
+
+def drawn_icon(name: str) -> QIcon:
+    """``assets/<name>.svg`` in the colours of the current theme (``#INK``, ``#ACCENT``)."""
+    colors = UI_COLORS[_current]
+    svg = (ASSETS / f"{name}.svg").read_text(encoding="utf-8")
+    svg = svg.replace("#INK", colors["HEADING"]).replace("#ACCENT", colors["ACCENT"])
+    renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+    icon = QIcon()
+    for size in (16, 20, 24, 32, 40, 48, 64):  # sharp at any screen scaling
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
 
 def ui_font(smooth: bool) -> QFont:

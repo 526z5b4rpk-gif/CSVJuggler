@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 
-from csvjuggler.data.dataset import Dataset
+from csvjuggler.data.dataset import Dataset, default_alias, is_default_alias
 from csvjuggler.data.derived import (
     DERIVED_ALIAS,
     DerivedSeriesConfig,
@@ -19,7 +19,6 @@ from csvjuggler.data.derived import (
 from csvjuggler.data.importer import (
     ImportSettings,
     ProgressCallback,
-    default_alias,
     load_csv,
 )
 from csvjuggler.data.series import Series, split_series_id
@@ -40,6 +39,8 @@ class Session(QObject):
     """A dataset was added or removed, or its series list changed."""
     series_data_changed = Signal(str)
     """The data of a dataset (alias) was reloaded."""
+    dataset_labels_changed = Signal()
+    """Another file is shown under the same alias, with the same series."""
     series_names_changed = Signal()
     """The display name of a series changed."""
 
@@ -66,6 +67,30 @@ class Session(QObject):
 
     def dataset(self, alias: str) -> Dataset | None:
         return self._datasets.get(alias)
+
+    def dataset_label(self, alias: str) -> str:
+        """Name shown for a dataset: its current file, or the alias typed by the user.
+
+        The alias itself never changes (curves, formulas, annotations and templates refer to
+        it), so after a file is replaced only this label tells which file is shown.
+        """
+        used: set[str] = set()
+        for dataset in self.datasets:
+            label = dataset.alias
+            if (
+                dataset.named_after_file
+                and dataset.path is not None
+                and not is_default_alias(dataset.alias, dataset.path)
+            ):
+                label = default_alias(dataset.path)
+            base, n = label, 2
+            while label in used:
+                label = f"{base}_{n}"
+                n += 1
+            used.add(label)
+            if dataset.alias == alias:
+                return label
+        return alias
 
     def unique_alias(self, base: str) -> str:
         base = base.replace("/", "_") or "dataset"
@@ -150,6 +175,7 @@ class Session(QObject):
         """Replace the series of ``alias`` by those of ``fresh`` (same alias, same graphs)."""
         dataset = self._datasets[alias]
         names_before = list(dataset.series)
+        path_before = dataset.path
         dataset.series = fresh.series
         dataset.path = fresh.path
         dataset.import_settings = fresh.import_settings
@@ -161,6 +187,8 @@ class Session(QObject):
         self._recompute_derived(emit=False)
         if list(dataset.series) != names_before or self._derived_names() != derived_before:
             self.datasets_changed.emit()
+        elif dataset.path != path_before:
+            self.dataset_labels_changed.emit()
         self.series_data_changed.emit(alias)
         if self._derived:
             self.series_data_changed.emit(DERIVED_ALIAS)
@@ -258,7 +286,7 @@ class Session(QObject):
         return (lo, hi) if lo < hi else None
 
     def dataset_extents(self) -> list[tuple[str, float, float]]:
-        """``(alias, first X, last X)`` of every file dataset, in loading order."""
+        """``(label, first X, last X)`` of every file dataset, in loading order."""
         out: list[tuple[str, float, float]] = []
         for dataset in self.file_datasets:
             xs = [series.x for series in dataset.series.values() if len(series.x)]
@@ -266,7 +294,7 @@ class Session(QObject):
                 lo = min(float(np.nanmin(x)) for x in xs)
                 hi = max(float(np.nanmax(x)) for x in xs)
                 if math.isfinite(lo) and math.isfinite(hi):
-                    out.append((dataset.alias, lo, hi))
+                    out.append((self.dataset_label(dataset.alias), lo, hi))
         return out
 
     def absolute_time(self) -> bool:

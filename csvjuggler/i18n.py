@@ -73,7 +73,7 @@ class Msg:
     MENU_REPLACE_FILE = "Rem&placer les données"
     ACTION_REPLACE_FILE = "Remplacer « {alias} » par un autre CSV…"
     REPLACE_PICK_FILE = "Remplacer « {alias} » par…"
-    STATUS_FILE_REPLACED = "« {alias} » : données de « {name} »"
+    STATUS_FILE_REPLACED = "« {alias} » remplacé par « {name} »"
     LAYOUT_OPEN_TITLE = "Ouvrir un projet"
     LAYOUT_SAVE_TITLE = "Enregistrer le projet"
     LAYOUT_ERROR_TITLE = "Erreur de projet"
@@ -197,6 +197,14 @@ class Msg:
     ACTION_CLOSE_PLOT = "Fermer le graphe"
     ACTION_DETACH = "Détacher dans une fenêtre"
     ACTION_ATTACH = "Rattacher à la fenêtre principale"
+    ACTION_STASH = "Réduire"
+    TIP_STASH = "Ranger dans la réserve, sous les graphes (rien n'est perdu)"
+    ACTION_STASH_CURRENT = "&Réduire le graphe courant"
+    ACTION_UNSTASH = "Remettre à sa place"
+    ACTION_UNSTASH_ALL = "Remettre tous les graphes réduits"
+    ACTION_CLOSE_STORED = "Fermer définitivement"
+    SHELF_TITLE = "Réserve"
+    SHELF_ITEM_TIP = "{title}\nClic : remettre à sa place — Glisser : placer où l'on veut"
     ACTION_FULL_SCREEN = "Plein écran (Échap pour sortir)"
     ACTION_MAXIMIZE = "Agrandir sur l'écran"
     ACTION_LEFT_HALF = "Moitié gauche de l'écran"
@@ -358,6 +366,13 @@ class Msg:
 
     # Annotations
     MENU_ADD_ANNOTATION = "Ajouter une annotation"
+    TOOLBAR_ANNOTATIONS = "Barre d'annotations"
+    TIP_PLACE_POINT = "{name} : cliquez à l'endroit voulu dans un graphe"
+    TIP_PLACE_CURVE = "{name} : cliquez près d'une courbe"
+    TIP_PLACE_REGION = "{name} : glissez du début à la fin (ou cliquez)"
+    TIP_PLACE_DELTA = "{name} : glissez du point A au point B sur une courbe (ou cliquez)"
+    STATUS_PLACE_CANCEL = "{tip} — Échap ou clic droit pour annuler"
+    STATUS_PLACE_NO_CURVE = "Aucune courbe visible à cet endroit"
     ANN_TEXT = "Texte"
     ANN_BUBBLE = "Bulle sur une courbe"
     ANN_BUBBLE_ON = "Bulle sur « {name} »"
@@ -461,6 +476,34 @@ class Msg:
 
     # Export
     MENU_EXPORT = "E&xport"
+
+    # Views and presentation
+    MENU_PRESENTATION = "&Présentation"
+    DOCK_VIEWS = "Vues"
+    ACTION_PRESENT = "Présenter en plein écran"
+    ACTION_PRESENT_FROM = "Présenter à partir d'ici"
+    TIP_PRESENT = "Vues en plein écran, sans menus ni panneaux (F5) — Échap pour quitter"
+    ACTION_ADD_VIEW = "Enregistrer une vue…"
+    BUTTON_ADD_VIEW = "+ Vue"
+    BUTTON_PRESENT = "Présenter"
+    TIP_ADD_VIEW = (
+        "Enregistrer ce qui est à l'écran : graphes affichés, disposition, zooms, courbes visibles"
+    )
+    ADD_VIEW_TITLE = "Enregistrer une vue"
+    RENAME_VIEW_TITLE = "Renommer la vue"
+    VIEW_NAME_LABEL = "Nom de la vue (affiché en titre pendant la présentation) :"
+    VIEW_DEFAULT_NAME = "Vue {index}"
+    VIEWS_HINT = (
+        "Disposez vos graphes, puis « + Vue ». Les vues défilent dans cet ordre pendant la "
+        "présentation."
+    )
+    ACTION_REPLACE_VIEW = "Remplacer par l'écran actuel"
+    ACTION_VIEW_UP = "Monter"
+    ACTION_VIEW_DOWN = "Descendre"
+    ACTION_DELETE_VIEW = "Supprimer la vue"
+    TIP_VIEW_PREVIOUS = "Vue précédente (← ou Page préc.)"
+    TIP_VIEW_NEXT = "Vue suivante (→ ou Page suiv.)"
+    TIP_PRESENTATION_QUIT = "Quitter la présentation (Échap)"
     ACTION_EXPORT_PLOT_IMAGE = "Exporter le &graphe (PNG/SVG)…"
     ACTION_EXPORT_WINDOW_IMAGE = "Exporter la &fenêtre (PNG/SVG)…"
     ACTION_COPY_PLOT_IMAGE = "&Copier l'image du graphe"

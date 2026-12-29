@@ -246,3 +246,14 @@ def test_xy_zoom_from_menus_and_saved(window: MainWindow, tmp_path: Path) -> Non
     assert restored.plot.x_range() == pytest.approx((0.1, 0.2))
     assert restored.plot.subplots[0].view_box.viewRange()[1] == pytest.approx([3.0, 7.0])
     assert link.y_band() == pytest.approx((3.0, 7.0))
+
+
+def test_closed_xy_zoom_releases_its_handles(window: MainWindow) -> None:
+    """Handles left on a removed rectangle could crash the garbage collector."""
+    zoom = window.zoom_plot(window.plot_docks[0], xy=True)
+    rect = window.zoom_links[zoom.dock_id].regions[0][1]
+    handles = [info["item"] for info in rect.handles]
+    assert len(handles) == 8
+    zoom.close_plot()
+    assert rect.handles == []
+    assert all(h.parentItem() is None and h.scene() is None for h in handles)
