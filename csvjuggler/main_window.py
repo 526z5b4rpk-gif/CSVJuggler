@@ -83,12 +83,14 @@ from csvjuggler.ui.history import EditHistory
 from csvjuggler.ui.indicators import IndicatorDock
 from csvjuggler.ui.measure_panel import MeasurePanel
 from csvjuggler.ui.plot_dock import PlotDock
+from csvjuggler.ui.presentation import Presentation, ViewManager
 from csvjuggler.ui.progress import run_with_progress
 from csvjuggler.ui.series_tree import SeriesTree
 from csvjuggler.ui.shelf import DropOverlay, Shelf, Zone
 from csvjuggler.ui.time_slider import TimeSliderBar
 from csvjuggler.ui.timeline import Lane
 from csvjuggler.ui.toolbox import ToolboxPanel
+from csvjuggler.ui.views_panel import ViewsPanel
 from csvjuggler.ui.x_sync import XSyncManager
 from csvjuggler.ui.zoom_link import ZoomLink
 from csvjuggler.utils.colors import color_for_index, series_color
@@ -202,10 +204,13 @@ class MainWindow(QMainWindow):
         self.drop_overlay = DropOverlay(self.plot_area, self._drop_targets)
         self.drop_overlay.dropped.connect(self._on_stored_dropped)
         self.shelf = Shelf(self.drop_overlay)
+        self.views = ViewManager(self)
+        self.presentation = Presentation(self, self.views)
         central = QWidget(self)
         central_layout = QVBoxLayout(central)
         central_layout.setContentsMargins(0, 0, 0, 0)
         central_layout.setSpacing(0)
+        central_layout.addWidget(self.presentation.bar)
         central_layout.addWidget(self.plot_area, 1)
         central_layout.addWidget(self.shelf)
         self.setCentralWidget(central)
@@ -240,6 +245,13 @@ class MainWindow(QMainWindow):
         self.annotation_dock.setObjectName("annotation_dock")
         self.annotation_dock.setWidget(self.annotation_panel)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.annotation_dock)
+        self.views_panel = ViewsPanel(self.views, self.presentation.start)
+        self.views_dock = QDockWidget(tr(Msg.DOCK_VIEWS), self)
+        self.views_dock.setObjectName("views_dock")
+        self.views_dock.setWidget(self.views_panel)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.views_dock)
+        self.tabifyDockWidget(self.annotation_dock, self.views_dock)
+        self.annotation_dock.raise_()
         # Companion files are written shortly after the last change.
         self._companion_timer = QTimer(self)
         self._companion_timer.setSingleShot(True)
@@ -380,7 +392,7 @@ class MainWindow(QMainWindow):
         window_menu.addAction(tr(Msg.ACTION_TILE), self.tile_plots)
         window_menu.addAction(tr(Msg.ACTION_CLOSE_ALL), self.close_all_plots)
         window_menu.addSeparator()
-        for dock in (self.annotation_dock, self.measure_dock, self.toolbox_dock):
+        for dock in (self.annotation_dock, self.views_dock, self.measure_dock, self.toolbox_dock):
             window_menu.addAction(dock.toggleViewAction())
         window_menu.addAction(self.time_toolbar.toggleViewAction())
         window_menu.addSeparator()
@@ -423,6 +435,7 @@ class MainWindow(QMainWindow):
         self.tracker_action.setShortcut(QKeySequence("T"))
         self.tracker_action.setCheckable(True)
         self.tracker_action.toggled.connect(self.set_tracker_enabled)
+        self.addAction(self.tracker_action)  # T also works while the menu bar is hidden
         measure_menu.addAction(self.tracker_action)
         interp_menu = measure_menu.addMenu(tr(Msg.MENU_INTERPOLATION))
         group = QActionGroup(self)
@@ -448,6 +461,28 @@ class MainWindow(QMainWindow):
         export_menu.addAction(copy_image)
         export_menu.addSeparator()
         export_menu.addAction(tr(Msg.ACTION_EXPORT_CSV), self._on_export_csv)
+
+        presentation_menu = self.menuBar().addMenu(tr(Msg.MENU_PRESENTATION))
+        present = QAction(tr(Msg.ACTION_PRESENT), self)
+        present.setShortcut(QKeySequence(Qt.Key.Key_F5))
+        present.setStatusTip(tr(Msg.TIP_PRESENT))
+        present.triggered.connect(lambda: self.presentation.start())
+        presentation_menu.addAction(present)
+        add_view = QAction(tr(Msg.ACTION_ADD_VIEW), self)
+        add_view.setShortcut(QKeySequence("Ctrl+Shift+V"))
+        add_view.setStatusTip(tr(Msg.TIP_ADD_VIEW))
+        add_view.triggered.connect(lambda: self.views_panel.ask_add())
+        presentation_menu.addAction(add_view)
+        presentation_menu.addAction(self.views_dock.toggleViewAction())
+
+    def side_docks(self) -> list[QDockWidget]:
+        return [
+            self.series_tree_dock,
+            self.annotation_dock,
+            self.views_dock,
+            self.measure_dock,
+            self.toolbox_dock,
+        ]
 
     # -- plots ----------------------------------------------------------------------------
 
@@ -503,6 +538,8 @@ class MainWindow(QMainWindow):
         dock.playhead.x = self.time_bar.position
         dock.playhead.set_enabled(self.time_bar.cursor_visible)
         self._link_zooms()
+        if self.presentation.active:  # split from the graph's context menu
+            dock.set_presenting(True)
         self._set_current(dock)
         self.schedule_modified_check()
         self.history.rebase()
@@ -682,6 +719,8 @@ class MainWindow(QMainWindow):
                 dock.panel.set_position("cursor_b", plot_dock.cursors.b)
         if series_ids:
             dock.panel.add_series(series_ids)
+        if self.presentation.active:
+            dock.set_presenting(True)
         self.schedule_modified_check()
         return dock
 
@@ -718,6 +757,7 @@ class MainWindow(QMainWindow):
     def _on_indicator_dock_closed(self, dock: IndicatorDock) -> None:
         if dock in self.indicator_docks:
             self.indicator_docks.remove(dock)
+        self.views.forget_dock(dock.dock_id)
         self._update_shelf()
         self.plot_area.removeDockWidget(dock)
         dock.deleteLater()
@@ -866,6 +906,7 @@ class MainWindow(QMainWindow):
         self.history.commit()
         if dock in self.plot_docks:
             self.plot_docks.remove(dock)
+        self.views.forget_dock(dock.dock_id)
         self._update_shelf()
         self._unlink_zooms(dock)
         self.x_sync.unregister(dock.plot)
@@ -1230,6 +1271,7 @@ class MainWindow(QMainWindow):
         for dock in list(self.plot_docks):
             dock.close_plot()
         self.close_indicator_panels()
+        self.views.set_views([])
         for dataset in self.session.file_datasets:
             self._drop_dataset(dataset.alias)
         self.session.set_derived([])
@@ -1423,6 +1465,7 @@ class MainWindow(QMainWindow):
             window_state=bytes(self.saveState().toBase64().data()).decode("ascii"),
             annotations=self.session.annotations.all(),
             derived=[c.to_dict() for c in self.session.derived],
+            views=copy.deepcopy(self.views.views),
         )
 
     def save_layout(self, path: str | Path) -> Path:
@@ -1620,6 +1663,7 @@ class MainWindow(QMainWindow):
         for dock_id in stored:
             if dock_id in by_id:
                 by_id[dock_id].stash()
+        self.views.set_views(copy.deepcopy(layout.views))
 
     def _zoom_y_ranges(self, dock: PlotDock) -> list[list[float]] | None:
         link = self.zoom_links.get(dock.dock_id)
@@ -1912,6 +1956,7 @@ class MainWindow(QMainWindow):
             self.open_files(paths)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        self.presentation.stop()  # save the project as it was, not the slide on screen
         if not self.maybe_save():
             event.ignore()
             return

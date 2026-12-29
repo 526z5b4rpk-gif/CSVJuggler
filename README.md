@@ -183,6 +183,11 @@ Les règles du projet (architecture, conventions, décisions techniques) sont da
   sans rien perdre (courbes, réglages, annotations) ; il est enregistré avec le projet. Clic sur la vignette : il revient à sa place.
   Glisser la vignette sur un graphe : le placer à gauche, à droite, au-dessus, en dessous, ou en onglet (au milieu).
   Clic droit → « Fermer définitivement ». Marche aussi avec les panneaux d'indicateurs.
+- **Présenter en réunion** : disposer les graphes, puis « + Vue » dans le panneau « Vues » (onglet à côté des annotations) ou `Ctrl+Maj+V`.
+  Une vue retient les graphes affichés (les autres vont en réserve), leur disposition, les zooms, les courbes visibles et la position de lecture.
+  Clic sur une vue : y revenir. Glisser : changer l'ordre. Clic droit : présenter à partir d'ici, remplacer, renommer, supprimer.
+  `F5` passe en plein écran, sans menus ni panneaux et avec des textes agrandis : `→` / `Page suiv.` et `←` / `Page préc.` (télécommande),
+  `Origine` / `Fin`, `T` pour le tracker, `Échap` pour quitter et retrouver l'écran d'avant. Sans vue enregistrée, `F5` présente l'écran actuel.
 - **Annuler / Rétablir** : `Ctrl+Z` / `Ctrl+Maj+Z` (ou `Ctrl+Y`), menu Édition — annotations et réglages des graphes.
 - **Fermer un fichier** : Fichier → Fermer un fichier, ou clic droit sur une série du fichier dans l'arbre. **Repartir de zéro** : Fichier → Nouveau projet (`Ctrl+Maj+N`) — ferme tout, et le logiciel ne rouvrira plus l'ancien projet au démarrage.
 - **Mode sombre** : Fenêtre → Thème → Clair, Sombre ou Système.

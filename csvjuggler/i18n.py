@@ -469,6 +469,34 @@ class Msg:
 
     # Export
     MENU_EXPORT = "E&xport"
+
+    # Views and presentation
+    MENU_PRESENTATION = "&Présentation"
+    DOCK_VIEWS = "Vues"
+    ACTION_PRESENT = "Présenter en plein écran"
+    ACTION_PRESENT_FROM = "Présenter à partir d'ici"
+    TIP_PRESENT = "Vues en plein écran, sans menus ni panneaux (F5) — Échap pour quitter"
+    ACTION_ADD_VIEW = "Enregistrer une vue…"
+    BUTTON_ADD_VIEW = "+ Vue"
+    BUTTON_PRESENT = "Présenter"
+    TIP_ADD_VIEW = (
+        "Enregistrer ce qui est à l'écran : graphes affichés, disposition, zooms, courbes visibles"
+    )
+    ADD_VIEW_TITLE = "Enregistrer une vue"
+    RENAME_VIEW_TITLE = "Renommer la vue"
+    VIEW_NAME_LABEL = "Nom de la vue (affiché en titre pendant la présentation) :"
+    VIEW_DEFAULT_NAME = "Vue {index}"
+    VIEWS_HINT = (
+        "Disposez vos graphes, puis « + Vue ». Les vues défilent dans cet ordre pendant la "
+        "présentation."
+    )
+    ACTION_REPLACE_VIEW = "Remplacer par l'écran actuel"
+    ACTION_VIEW_UP = "Monter"
+    ACTION_VIEW_DOWN = "Descendre"
+    ACTION_DELETE_VIEW = "Supprimer la vue"
+    TIP_VIEW_PREVIOUS = "Vue précédente (← ou Page préc.)"
+    TIP_VIEW_NEXT = "Vue suivante (→ ou Page suiv.)"
+    TIP_PRESENTATION_QUIT = "Quitter la présentation (Échap)"
     ACTION_EXPORT_PLOT_IMAGE = "Exporter le &graphe (PNG/SVG)…"
     ACTION_EXPORT_WINDOW_IMAGE = "Exporter la &fenêtre (PNG/SVG)…"
     ACTION_COPY_PLOT_IMAGE = "&Copier l'image du graphe"

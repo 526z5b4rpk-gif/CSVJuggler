@@ -17,6 +17,9 @@ from csvjuggler.ui.detachable_dock import DetachableDock, DockWindow
 from csvjuggler.ui.plot_menus import PlotController
 from csvjuggler.ui.plot_widget import PlotWidget
 
+PRESENTATION_TEXT_SCALE = 1.4
+"""Axes, legend, title and cursor values, read from the back of a meeting room."""
+
 PlotWindow = DockWindow
 """Top-level window of a detached graph (see :class:`DockWindow`)."""
 
@@ -84,6 +87,10 @@ class PlotDock(DetachableDock):
         self._add_stash_button()
 
         self.body_layout.addWidget(self.plot)
+
+    def set_presenting(self, presenting: bool) -> None:
+        super().set_presenting(presenting)
+        self.plot.set_text_scale(PRESENTATION_TEXT_SCALE if presenting else 1.0)
 
     def thumbnail(self, size: QSize) -> QPixmap:
         """The curves alone, over the visible X range: a scaled screenshot is unreadable."""

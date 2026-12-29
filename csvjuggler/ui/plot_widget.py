@@ -21,6 +21,8 @@ from PySide6.QtGui import (
     QDragLeaveEvent,
     QDragMoveEvent,
     QDropEvent,
+    QFont,
+    QFontInfo,
     QKeyEvent,
     QMouseEvent,
 )
@@ -103,6 +105,10 @@ def _range_key(cfg: AxisConfig) -> tuple[Any, ...]:
     return (cfg.auto_range, cfg.min, cfg.max, cfg.log, cfg.inverted)
 
 
+LEGEND_TEXT_PT = 9
+"""pyqtgraph's default."""
+
+
 class SubPlot:
     """One PlotItem of the graph, its axes and the curve items it holds."""
 
@@ -121,6 +127,7 @@ class SubPlot:
         self.items: dict[str, pg.PlotDataItem] = {}
         self._data_keys: dict[str, tuple[Any, ...]] = {}
         self._range_keys: dict[str, tuple[Any, ...]] = {}
+        self._text_scale = 1.0
         self._keep_axes_under_curves()
         self.multi_axis = MultiAxis(self.plot_item, self.view_box, self._connect_axis)
         self.view_box.menu_requested.connect(self._on_menu)
@@ -193,7 +200,28 @@ class SubPlot:
         for view in [self.view_box, *self.view_box.secondary_views]:
             if any(view.autoRangeEnabled()):
                 view.updateAutoRange()
+        self._apply_text_scale(cfg)
         return missing
+
+    def _apply_text_scale(self, cfg: SubplotConfig) -> None:
+        scale = self.owner.text_scale
+        if scale == self._text_scale == 1.0:
+            return  # pyqtgraph's own sizes
+        self._text_scale = scale
+        enlarged = scale != 1.0
+        font = self.owner.scaled_font()
+        for axis in [self.bottom_axis, *(self.axis_item(a.axis_id) for a in cfg.y_axes)]:
+            axis.setStyle(tickFont=font if enlarged else None)
+            style = {k: v for k, v in axis.labelStyle.items() if k != "font-size"}
+            if enlarged:
+                style["font-size"] = f"{font.pointSizeF():g}pt"
+            axis.labelStyle = style
+            axis.setLabel(axis.labelText)
+        size = f"{LEGEND_TEXT_PT * scale:g}pt"
+        self.legend.setLabelTextSize(size)
+        for _sample, label in self.legend.items:
+            label.setText(label.text, size=size)
+        self.legend.updateSize()
 
     def _apply_x_axis(self, cfg: AxisConfig, show_values: bool) -> None:
         want_date = cfg.x_mode == "absolute"
@@ -430,6 +458,7 @@ class PlotWidget(pg.GraphicsLayoutWidget):
     """Right click on an axis: ``(subplot, axis id, screen pos)``."""
     plot_settings_requested = Signal()
     axis_settings_requested = Signal(int, str)
+    text_scale_changed = Signal()
 
     def __init__(
         self, session: Session, config: PlotConfig | None = None, parent: QWidget | None = None
@@ -440,6 +469,8 @@ class PlotWidget(pg.GraphicsLayoutWidget):
         self.subplots: list[SubPlot] = []
         self._applying = False
         self._syncing_x = False
+        self.text_scale = 1.0
+        """Size of the texts (axes, legend, title): enlarged during a presentation."""
         self.annotation_layer: Any = None
         self.color_picker: Callable[[str], str] | None = None
         """Colour of a series added to this graph (set by the main window: the same colour
@@ -466,7 +497,7 @@ class PlotWidget(pg.GraphicsLayoutWidget):
             last = len(self.subplots) - 1
             for i, (sub, sub_cfg) in enumerate(zip(self.subplots, config.subplots, strict=True)):
                 title = config.title if (i == 0 and config.show_title and config.title) else None
-                sub.plot_item.setTitle(title, size=f"{config.title_size}pt")
+                sub.plot_item.setTitle(title, size=f"{config.title_size * self.text_scale:g}pt")
                 missing += sub.apply(sub_cfg, config, is_last=i == last)
                 self.ci.layout.setRowStretchFactor(i, max(1, round(sub_cfg.ratio * 100)))
         finally:
@@ -682,6 +713,19 @@ class PlotWidget(pg.GraphicsLayoutWidget):
     def series_label(self, curve: CurveConfig) -> str:
         series = self.session.get_series(curve.series_id)
         return curve.alias or (series.label if series else curve.series_id)
+
+    # -- text size ------------------------------------------------------------------------
+
+    def set_text_scale(self, scale: float) -> None:
+        if scale != self.text_scale:
+            self.text_scale = scale
+            self.apply_config(self._config)
+            self.text_scale_changed.emit()
+
+    def scaled_font(self) -> QFont:
+        font = QFont()
+        font.setPointSizeF(QFontInfo(font).pointSizeF() * self.text_scale)
+        return font
 
     # -- X range --------------------------------------------------------------------------
 

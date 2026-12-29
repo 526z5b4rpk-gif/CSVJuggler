@@ -23,6 +23,7 @@ from csvjuggler.data.importer import ImportSettings
 from csvjuggler.model.annotation import Annotation, write_atomic
 from csvjuggler.model.indicator import IndicatorPanelConfig
 from csvjuggler.model.plot_config import PlotConfig
+from csvjuggler.model.view import View
 
 log = logging.getLogger(__name__)
 
@@ -174,6 +175,8 @@ class Layout:
     annotations: list[Annotation] = field(default_factory=list)
     derived: list[dict[str, Any]] = field(default_factory=list)
     """Derived series definitions (see ``data.derived``)."""
+    views: list[View] = field(default_factory=list)
+    """Views of the presentation, in order."""
     template: bool = False
     """A template: no file paths, no annotations (see :meth:`as_template`)."""
 
@@ -188,6 +191,7 @@ class Layout:
             "window_state": self.window_state,
             "annotations": [a.to_dict() for a in self.annotations],
             "derived": list(self.derived),
+            "views": [v.to_dict() for v in self.views],
         }
 
     @classmethod
@@ -204,6 +208,7 @@ class Layout:
             window_state=str(data.get("window_state", "")),
             annotations=[Annotation.from_dict(a) for a in data.get("annotations", [])],
             derived=list(data.get("derived", [])),
+            views=[View.from_dict(v) for v in data.get("views", [])],
             template=bool(data.get("template", False)),
         )
 

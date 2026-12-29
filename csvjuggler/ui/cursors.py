@@ -72,6 +72,7 @@ class ValueCursor(QObject):
         self.x: float | None = None
         self._items: list[tuple[pg.InfiniteLine, pg.TextItem]] = []
         plot.config_changed.connect(self._rebuild)
+        plot.text_scale_changed.connect(self._rebuild)
 
     def set_enabled(self, enabled: bool) -> None:
         if enabled != self.enabled:
@@ -99,6 +100,8 @@ class ValueCursor(QObject):
             label = pg.TextItem(
                 anchor=anchor, color=colors.label_text, fill=pg.mkBrush(*colors.label_fill)
             )
+            if self.plot.text_scale != 1.0:
+                label.setFont(self.plot.scaled_font())
             for item in (line, label):
                 item.setZValue(self.z)
                 sub.view_box.addItem(item, ignoreBounds=True)

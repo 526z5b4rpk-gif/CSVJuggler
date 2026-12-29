@@ -221,6 +221,7 @@ class Shelf(QFrame):
         super().__init__(parent)
         self.overlay = overlay
         self.items: list[ShelfItem] = []
+        self._suppressed = False
         self._content = QWidget()
         self._row = QHBoxLayout(self._content)
         self._row.setContentsMargins(0, 0, 0, 0)
@@ -254,7 +255,12 @@ class Shelf(QFrame):
                 self._row.insertWidget(self._row.count() - 1, item)
                 kept.append(item)
         self.items = kept
-        self.setVisible(bool(kept))
+        self.setVisible(bool(kept) and not self._suppressed)
+
+    def set_suppressed(self, suppressed: bool) -> None:
+        """Out of sight during a presentation, whatever it holds."""
+        self._suppressed = suppressed
+        self.setVisible(bool(self.items) and not suppressed)
 
     def refresh_thumbnails(self) -> None:
         for item in self.items:

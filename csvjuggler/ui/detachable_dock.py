@@ -73,6 +73,7 @@ class DetachableDock(QDockWidget):
         """The dock's own window while detached."""
         self.stored = False
         """Put aside in the shelf: alive but hidden."""
+        self.presenting = False
         self._thumbnail = QPixmap()
         self.toolbar = QToolBar(self)
         self.toolbar.setMovable(False)
@@ -87,6 +88,7 @@ class DetachableDock(QDockWidget):
         self.body_layout.addWidget(self.toolbar)
         self.setWidget(self.body)
 
+        self._body_shortcuts: list[QShortcut] = []
         # F11 = full screen, Esc = leave full screen (on the body: works in both places).
         for key, slot in (
             (Qt.Key.Key_F11, self.toggle_full_screen),
@@ -95,6 +97,21 @@ class DetachableDock(QDockWidget):
             shortcut = QShortcut(QKeySequence(key), self.body)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(slot)
+            self._body_shortcuts.append(shortcut)
+
+    def set_presenting(self, presenting: bool) -> None:
+        """Content only (no toolbar, no close button) during a presentation."""
+        self.presenting = presenting
+        self.toolbar.setVisible(not presenting)
+        movable = (
+            QDockWidget.DockWidgetFeature.DockWidgetMovable
+            | QDockWidget.DockWidgetFeature.DockWidgetClosable
+        )
+        self.setFeatures(
+            QDockWidget.DockWidgetFeature.NoDockWidgetFeatures if presenting else movable
+        )
+        for shortcut in self._body_shortcuts:  # Esc would be ambiguous
+            shortcut.setEnabled(not presenting)
 
     def _add_stash_button(self) -> None:
         action = self.toolbar.addAction(tr(Msg.ACTION_STASH), self.stash)
@@ -330,7 +347,7 @@ class DetachableDock(QDockWidget):
 
     def event(self, event: QEvent) -> bool:
         # Double click on the title bar: detach (the dock is not floatable).
-        if event.type() == QEvent.Type.MouseButtonDblClick:
+        if event.type() == QEvent.Type.MouseButtonDblClick and not self.presenting:
             widget = self.widget()
             title_bottom = widget.geometry().top() if widget is not None else 0
             if event.position().y() < title_bottom:  # type: ignore[attr-defined]
