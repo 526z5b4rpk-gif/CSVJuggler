@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from csvjuggler.data.dataset import is_default_alias
 from csvjuggler.data.importer import ImportSettings
 from csvjuggler.model.annotation import Annotation, write_atomic
 from csvjuggler.model.indicator import IndicatorPanelConfig
@@ -39,20 +40,27 @@ class DatasetRef:
     alias: str
     path: str
     import_settings: ImportSettings = field(default_factory=ImportSettings)
+    named_after_file: bool = True
+    """See ``Dataset.named_after_file``."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "alias": self.alias,
             "path": self.path,
             "import_settings": self.import_settings.to_dict(),
+            "named_after_file": self.named_after_file,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DatasetRef:
+        alias, path = str(data["alias"]), str(data.get("path", ""))
+        # Older files do not say: compare the alias with the file name (none in a template).
+        guess = not path or is_default_alias(alias, path)
         return cls(
-            alias=str(data["alias"]),
-            path=str(data.get("path", "")),
+            alias=alias,
+            path=path,
             import_settings=ImportSettings.from_dict(data.get("import_settings") or {}),
+            named_after_file=bool(data.get("named_after_file", guess)),
         )
 
     def candidate_paths(self, layout_dir: Path | None) -> list[Path]:

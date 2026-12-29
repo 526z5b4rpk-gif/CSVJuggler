@@ -44,6 +44,7 @@ class SeriesModel(QStandardItemModel):
         self._session = session
         self._rebuilding = False
         session.datasets_changed.connect(self.rebuild)
+        session.dataset_labels_changed.connect(self.rebuild)
         # Queued: a rename comes from editing an item of this model (itemChanged); rebuilding
         # right away would delete that item inside its own setData and crash.
         session.series_names_changed.connect(self.rebuild, Qt.ConnectionType.QueuedConnection)
@@ -66,7 +67,8 @@ class SeriesModel(QStandardItemModel):
         self.clear()
         root = self.invisibleRootItem()
         for dataset in self._session.datasets:
-            ds_item = QStandardItem(dataset.alias)
+            ds_label = self._session.dataset_label(dataset.alias)
+            ds_item = QStandardItem(ds_label)
             ds_item.setEditable(False)
             if dataset.path is not None:
                 ds_item.setToolTip(str(dataset.path))
@@ -74,7 +76,7 @@ class SeriesModel(QStandardItemModel):
                 item = QStandardItem(series.label)  # editable: rename (display alias)
                 item.setData(series.id, SERIES_ID_ROLE)
                 unit = f" [{series.unit}]" if series.unit else ""
-                item.setToolTip(f"{series.id}{unit} — {len(series)} pts")
+                item.setToolTip(f"{ds_label}/{series.name}{unit} — {len(series)} pts")
                 ds_item.appendRow(item)
             root.appendRow(ds_item)
 

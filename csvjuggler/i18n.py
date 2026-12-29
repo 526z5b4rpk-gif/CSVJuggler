@@ -73,7 +73,7 @@ class Msg:
     MENU_REPLACE_FILE = "Rem&placer les données"
     ACTION_REPLACE_FILE = "Remplacer « {alias} » par un autre CSV…"
     REPLACE_PICK_FILE = "Remplacer « {alias} » par…"
-    STATUS_FILE_REPLACED = "« {alias} » : données de « {name} »"
+    STATUS_FILE_REPLACED = "« {alias} » remplacé par « {name} »"
     LAYOUT_OPEN_TITLE = "Ouvrir un projet"
     LAYOUT_SAVE_TITLE = "Enregistrer le projet"
     LAYOUT_ERROR_TITLE = "Erreur de projet"

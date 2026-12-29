@@ -137,3 +137,46 @@ def test_replace_file_menu(qtbot, settings, files) -> None:
     ]
     menu = w.build_tree_menu(["run/speed"])
     assert any("Remplacer « run »" in a.text() for a in menu.actions())
+
+
+def _tree_names(w: MainWindow) -> list[str]:
+    model = w.series_tree.model
+    return [model.item(r).text() for r in range(model.rowCount())]
+
+
+def test_replace_file_updates_the_displayed_name(qtbot, settings, files, tmp_path) -> None:
+    w = _window(qtbot, settings)
+    _build(w, files)
+    assert w.replace_file("run", files["run2"], interactive=False)
+    assert _tree_names(w) == ["run_b"]
+    assert [name for name, _, _ in w.session.dataset_extents()] == ["run_b"]
+    w.replace_file_menu.aboutToShow.emit()
+    assert "« run_b »" in w.replace_file_menu.actions()[0].text()
+    assert w.session.get_series("run/speed") is not None  # the ids are stable
+
+    # The original file opened again next to it: the names stay distinct.
+    w.open_files([files["run"], files["run2"]], interactive=False)
+    assert _tree_names(w) == ["run_b", "run_2", "run_b_2"]
+
+    project = w.save_layout(tmp_path / "projet")
+    template = w.save_template(tmp_path / "vue")
+    w2 = _window(qtbot, settings)
+    w2.load_layout(project, interactive=False)
+    assert _tree_names(w2) == ["run_b", "run_2", "run_b_2"]
+    w3 = _window(qtbot, settings)
+    w3.apply_template(template, [files["run2"]], interactive=False)
+    assert _tree_names(w3) == ["run_b"]
+
+    assert w.replace_file("run", files["run"], interactive=False)
+    assert _tree_names(w)[0] == "run"
+
+
+def test_replace_file_keeps_a_typed_alias(qtbot, settings, files, tmp_path) -> None:
+    w = _window(qtbot, settings)
+    w.session.load_csv(files["run"], alias="Essai A")
+    assert w.replace_file("Essai A", files["run2"], interactive=False)
+    assert _tree_names(w) == ["Essai A"]
+    project = w.save_layout(tmp_path / "projet")
+    w2 = _window(qtbot, settings)
+    w2.load_layout(project, interactive=False)
+    assert _tree_names(w2) == ["Essai A"]

@@ -998,12 +998,12 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             for alias in files:
                 menu.addAction(
-                    tr(Msg.ACTION_REPLACE_FILE).format(alias=alias),
+                    tr(Msg.ACTION_REPLACE_FILE).format(alias=self.session.dataset_label(alias)),
                     partial(self._on_replace_file, alias),
                 )
             for alias in files:
                 menu.addAction(
-                    tr(Msg.ACTION_CLOSE_FILE).format(alias=alias),
+                    tr(Msg.ACTION_CLOSE_FILE).format(alias=self.session.dataset_label(alias)),
                     partial(self.close_dataset, alias),
                 )
         return menu
@@ -1015,7 +1015,7 @@ class MainWindow(QMainWindow):
         menu.clear()
         for dataset in self.session.file_datasets:
             action = menu.addAction(
-                tr(Msg.ACTION_CLOSE_FILE).format(alias=dataset.alias),
+                tr(Msg.ACTION_CLOSE_FILE).format(alias=self.session.dataset_label(dataset.alias)),
                 partial(self.close_dataset, dataset.alias),
             )
             if dataset.path is not None:
@@ -1028,7 +1028,7 @@ class MainWindow(QMainWindow):
             menu.addAction(tr(Msg.RECENT_EMPTY)).setEnabled(False)
         for dataset in self.session.file_datasets:
             action = menu.addAction(
-                tr(Msg.ACTION_REPLACE_FILE).format(alias=dataset.alias),
+                tr(Msg.ACTION_REPLACE_FILE).format(alias=self.session.dataset_label(dataset.alias)),
                 partial(self._on_replace_file, dataset.alias),
             )
             if dataset.path is not None:
@@ -1041,7 +1041,7 @@ class MainWindow(QMainWindow):
         start = str(dataset.path.parent) if dataset.path is not None else ""
         path, _ = QFileDialog.getOpenFileName(
             self,
-            tr(Msg.REPLACE_PICK_FILE).format(alias=alias),
+            tr(Msg.REPLACE_PICK_FILE).format(alias=self.session.dataset_label(alias)),
             start,
             tr(Msg.OPEN_DIALOG_FILTER),
         )
@@ -1052,7 +1052,8 @@ class MainWindow(QMainWindow):
         """Show another CSV file of the same structure in place of ``alias``.
 
         Same alias and import settings, so every graph, scale, curve and derived series
-        stays as it is; the annotations follow the files (companion files).
+        stays as it is; only the displayed name follows the file
+        (``dataset_label``), and the annotations follow the files (companion files).
         """
         dataset = self.session.dataset(alias)
         if dataset is None:
@@ -1073,6 +1074,7 @@ class MainWindow(QMainWindow):
             else:
                 log.error("Import failed for %s: %s", path, exc)
             return False
+        old_label = self.session.dataset_label(alias)
         self.history.commit()
         self._flush_companions()  # the old file keeps its annotations
         self.session.replace_data(alias, fresh)
@@ -1082,7 +1084,7 @@ class MainWindow(QMainWindow):
         self._push_recent(KEY_RECENT_FILES, path)
         self.schedule_modified_check()
         self.statusBar().showMessage(
-            tr(Msg.STATUS_FILE_REPLACED).format(alias=alias, name=path.name), 5000
+            tr(Msg.STATUS_FILE_REPLACED).format(alias=old_label, name=path.name), 5000
         )
         missing = self.session.missing_series(
             {c.series_id for d in self.plot_docks for c in d.plot.config.all_curves()}
@@ -1119,13 +1121,14 @@ class MainWindow(QMainWindow):
         """Unload a CSV file (its annotations stay saved next to it)."""
         if self.session.dataset(alias) is None:
             return
+        label = self.session.dataset_label(alias)
         self.history.commit()
         self._flush_companions()
         self._drop_dataset(alias)
         self._companion_timer.stop()  # the file is gone: nothing more to write for it
         self.history.rebase()  # unloading data cannot be undone
         self.schedule_modified_check()
-        self.statusBar().showMessage(tr(Msg.STATUS_FILE_CLOSED).format(alias=alias), 5000)
+        self.statusBar().showMessage(tr(Msg.STATUS_FILE_CLOSED).format(alias=label), 5000)
 
     def new_project(self) -> bool:
         """Close every file and graph, start an untitled project. False = cancelled.
@@ -1295,7 +1298,12 @@ class MainWindow(QMainWindow):
         """Snapshot of the session: what is on screen is what gets saved."""
         return Layout(
             datasets=[
-                DatasetRef(ds.alias, str(ds.path), copy.deepcopy(ds.import_settings))
+                DatasetRef(
+                    ds.alias,
+                    str(ds.path),
+                    copy.deepcopy(ds.import_settings),
+                    ds.named_after_file,
+                )
                 for ds in self.session.datasets
                 if ds.path is not None and ds.import_settings is not None
             ],
@@ -1460,7 +1468,10 @@ class MainWindow(QMainWindow):
                 else:
                     log.error("Import failed for %s: %s", source, exc)
                 continue
-            if self.session.dataset(ref.alias) is not None:
+            fresh.named_after_file = ref.named_after_file
+            loaded = self.session.dataset(ref.alias)
+            if loaded is not None:
+                loaded.named_after_file = ref.named_after_file
                 self.session.replace_data(ref.alias, fresh)
             else:
                 self.session.add_dataset(fresh)
