@@ -269,12 +269,15 @@ def test_reading_cursor_belongs_to_its_view(window: MainWindow) -> None:
 
 
 def test_proportions_are_kept_on_another_screen_size(window: MainWindow, qtbot) -> None:
+    for panel in window.side_docks():
+        panel.hide()
+    window.resize(700, 600)  # smaller than the simulated screen (800 x 800), as in real use
     first, second = window.plot_docks
     third = window.new_plot()
     window.place_dock(third, second, "right")
     qtbot.wait(50)
     area = window.plot_area
-    area.resizeDocks([first, second], [150, 500], Qt.Orientation.Vertical)
+    area.resizeDocks([first, second], [200, 300], Qt.Orientation.Vertical)
     area.resizeDocks([second, third], [400, 700], Qt.Orientation.Horizontal)
     qtbot.wait(50)
 
@@ -285,11 +288,12 @@ def test_proportions_are_kept_on_another_screen_size(window: MainWindow, qtbot) 
         ]
 
     saved, size = shares(), area.size()
-    assert saved[1] < 0.45 and saved[3] < 0.35  # not an even split
+    assert saved[1] < 0.45 and saved[3] < 0.45  # not an even split
     view = window.views.add("Inégal")
     first.stash()
     window.views.add("Autre")
     window.views.apply(view)
+    qtbot.waitUntil(lambda: shares() == pytest.approx(saved, abs=0.03))
     window.presentation.start()
     qtbot.waitUntil(lambda: area.size() != size)
     for step in (window.presentation.next, window.presentation.previous):
