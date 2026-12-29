@@ -300,6 +300,8 @@ class Presentation(QObject):
         for side_dock in w.side_docks():
             side_dock.hide()
         w.time_toolbar.setVisible(w.time_bar.cursor_visible)
+        w.annotation_toolbar.cancel()
+        w.annotation_toolbar.hide()
         w.menuBar().hide()
         w.statusBar().hide()
         w.shelf.set_suppressed(True)

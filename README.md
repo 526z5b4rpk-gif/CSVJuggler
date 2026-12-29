@@ -171,7 +171,9 @@ Les règles du projet (architecture, conventions, décisions techniques) sont da
   - le panneau « Mesures » affiche les statistiques, copiables en TSV.
 - **Lecture X** : la barre en bas de la fenêtre déplace un curseur sur tous les graphes, avec lecture/pause.
   Sa timeline montre une ligne par fichier CSV sur l'horloge commune (clic : positionner, double-clic : cadrer sur ce fichier).
-- **Annotations** : clic droit sur le graphe → « Ajouter une annotation ».
+- **Annotations** : cliquer sur une icône de la barre d'annotations (sous les menus), puis dans le graphe à l'endroit voulu.
+  Région X et écart Δ : glisser du début à la fin. Bulle et écart Δ : sur la courbe la plus proche. `Échap` ou clic droit pour annuler.
+  La barre se déplace par sa poignée et se masque dans le menu Fenêtre. Le clic droit sur le graphe → « Ajouter une annotation » reste disponible.
   « Bulle sur une courbe » accroche le point à la courbe et affiche ses coordonnées.
   Glisser la bulle la déplace (le point reste accroché), glisser le point le fait glisser le long de la courbe.
 - **Boîte à outils** (panneau de droite, menu Fenêtre) : réglages du graphe courant et de ses courbes appliqués en direct, et un bouton par type d'annotation.

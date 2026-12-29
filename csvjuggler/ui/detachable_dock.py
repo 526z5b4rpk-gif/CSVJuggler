@@ -110,8 +110,12 @@ class DetachableDock(QDockWidget):
         self.setFeatures(
             QDockWidget.DockWidgetFeature.NoDockWidgetFeatures if presenting else movable
         )
-        for shortcut in self._body_shortcuts:  # Esc would be ambiguous
-            shortcut.setEnabled(not presenting)
+        self.set_shortcuts_enabled(not presenting)
+
+    def set_shortcuts_enabled(self, enabled: bool) -> None:
+        """Off while Esc has another meaning (it would be ambiguous)."""
+        for shortcut in self._body_shortcuts:
+            shortcut.setEnabled(enabled and not self.presenting)
 
     def _add_stash_button(self) -> None:
         action = self.toolbar.addAction(tr(Msg.ACTION_STASH), self.stash)

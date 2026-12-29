@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, Qt, Signal
 from PySide6.QtGui import (
     QDragEnterEvent,
     QDragLeaveEvent,
@@ -26,7 +26,7 @@ from PySide6.QtGui import (
     QKeyEvent,
     QMouseEvent,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QRubberBand, QWidget
 
 from csvjuggler.data.series import Series
 from csvjuggler.model.plot_config import (
@@ -459,6 +459,9 @@ class PlotWidget(pg.GraphicsLayoutWidget):
     plot_settings_requested = Signal()
     axis_settings_requested = Signal(int, str)
     text_scale_changed = Signal()
+    placed = Signal(int, QPointF, QPointF)
+    """While :attr:`placing`: ``(subplot, scene pos of the press, of the release)``."""
+    placing_cancelled = Signal()
 
     def __init__(
         self, session: Session, config: PlotConfig | None = None, parent: QWidget | None = None
@@ -469,6 +472,11 @@ class PlotWidget(pg.GraphicsLayoutWidget):
         self.subplots: list[SubPlot] = []
         self._applying = False
         self._syncing_x = False
+        self._placing = False
+        self._place_span = False
+        self._place_press: tuple[int, QPointF] | None = None
+        self._place_done = False
+        self._place_band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
         self.text_scale = 1.0
         """Size of the texts (axes, legend, title): enlarged during a presentation."""
         self.annotation_layer: Any = None
@@ -768,9 +776,74 @@ class PlotWidget(pg.GraphicsLayoutWidget):
 
     # -- events ---------------------------------------------------------------------------
 
+    @property
+    def placing(self) -> bool:
+        return self._placing
+
+    def set_placing(self, placing: bool, span: bool = False) -> None:
+        """The next click says where to put something (``span``: from where to where)."""
+        self._placing = placing
+        self._place_span = span
+        self._place_press = None
+        self._place_band.hide()
+        if placing:
+            self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.viewport().unsetCursor()
+
+    def _show_place_band(self, pos: QPointF) -> None:
+        assert self._place_press is not None
+        index, press = self._place_press
+        view = self.mapFromScene(self.subplots[index].view_box.sceneBoundingRect()).boundingRect()
+        x0, x1 = sorted((self.mapFromScene(press).x(), round(pos.x())))
+        self._place_band.setGeometry(
+            QRect(x0, view.top(), max(1, x1 - x0), view.height()).intersected(view)
+        )
+        self._place_band.show()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         self.activated.emit()
+        self._place_done = False
+        if self._placing:
+            event.accept()
+            scene_pos = self.mapToScene(event.position().toPoint())
+            if event.button() == Qt.MouseButton.RightButton:
+                self._place_done = True  # its release must not open the context menu
+                self.placing_cancelled.emit()
+            elif event.button() == Qt.MouseButton.LeftButton:
+                for index, sub in enumerate(self.subplots):
+                    if sub.view_box.sceneBoundingRect().contains(scene_pos):
+                        self._place_press = (index, scene_pos)
+            return
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._place_press is not None:
+            event.accept()
+            if self._place_span:
+                self._show_place_band(event.position())
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._place_press is not None and event.button() == Qt.MouseButton.LeftButton:
+            event.accept()
+            index, press = self._place_press
+            self._place_press = None
+            self._place_done = True
+            self._place_band.hide()
+            self.placed.emit(index, press, self.mapToScene(event.position().toPoint()))
+            return
+        if self._placing or self._place_done:
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if self._placing or self._place_done:  # second click of a hasty placement
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if (

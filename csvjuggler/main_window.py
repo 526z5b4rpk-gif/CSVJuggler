@@ -73,6 +73,7 @@ from csvjuggler.model.session import Session
 from csvjuggler.ui import theme
 from csvjuggler.ui.annotation_items import AnnotationManager
 from csvjuggler.ui.annotation_panel import AnnotationPanel
+from csvjuggler.ui.annotation_toolbar import AnnotationToolbar
 from csvjuggler.ui.detachable_dock import DetachableDock
 from csvjuggler.ui.dialogs.annotation_dialog import edit_annotation
 from csvjuggler.ui.dialogs.derived_dialog import DerivedDialog
@@ -270,6 +271,11 @@ class MainWindow(QMainWindow):
         self.toolbox_dock.setObjectName("toolbox_dock")
         self.toolbox_dock.setWidget(self.toolbox)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.toolbox_dock)
+        self.annotation_toolbar = AnnotationToolbar(
+            self.annotations, lambda: list(self.plot_docks), self
+        )
+        self.annotation_toolbar.message.connect(self.statusBar().showMessage)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.annotation_toolbar)
         self.tracker_enabled = False
         self.tracker_mode = "linear"
 
@@ -394,6 +400,7 @@ class MainWindow(QMainWindow):
         window_menu.addSeparator()
         for dock in (self.annotation_dock, self.views_dock, self.measure_dock, self.toolbox_dock):
             window_menu.addAction(dock.toggleViewAction())
+        window_menu.addAction(self.annotation_toolbar.toggleViewAction())
         window_menu.addAction(self.time_toolbar.toggleViewAction())
         window_menu.addSeparator()
         theme_menu = window_menu.addMenu(tr(Msg.MENU_THEME))
@@ -530,6 +537,7 @@ class MainWindow(QMainWindow):
             self.plot_area.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, dock)
         self.plot_docks.append(dock)
         self.annotations.register_plot(dock.plot)
+        self.annotation_toolbar.register(dock)
         dock.tracker.set_mode(self.tracker_mode)  # type: ignore[arg-type]
         dock.tracker.set_enabled(self.tracker_enabled)
         dock.tracker.moved.connect(lambda x, d=dock: self._on_tracker_moved(d, x))
@@ -1713,6 +1721,8 @@ class MainWindow(QMainWindow):
             # legend, cursor labels) and rebuilds the items that depend on them.
             dock.plot.update_config(copy.deepcopy(dock.plot.config))
         self.time_bar.timeline.update()
+        self.annotation_toolbar.refresh_icons()
+        self.toolbox.refresh_icons()
 
     def set_antialias(self, enabled: bool) -> None:
         """Smooth curves (antialiasing) on every graph; remembered."""

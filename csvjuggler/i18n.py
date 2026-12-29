@@ -366,6 +366,13 @@ class Msg:
 
     # Annotations
     MENU_ADD_ANNOTATION = "Ajouter une annotation"
+    TOOLBAR_ANNOTATIONS = "Barre d'annotations"
+    TIP_PLACE_POINT = "{name} : cliquez à l'endroit voulu dans un graphe"
+    TIP_PLACE_CURVE = "{name} : cliquez près d'une courbe"
+    TIP_PLACE_REGION = "{name} : glissez du début à la fin (ou cliquez)"
+    TIP_PLACE_DELTA = "{name} : glissez du point A au point B sur une courbe (ou cliquez)"
+    STATUS_PLACE_CANCEL = "{tip} — Échap ou clic droit pour annuler"
+    STATUS_PLACE_NO_CURVE = "Aucune courbe visible à cet endroit"
     ANN_TEXT = "Texte"
     ANN_BUBBLE = "Bulle sur une courbe"
     ANN_BUBBLE_ON = "Bulle sur « {name} »"
