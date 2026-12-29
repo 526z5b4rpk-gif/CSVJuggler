@@ -98,3 +98,14 @@ def test_selected_annotation_can_be_deleted(window: MainWindow, qtbot) -> None:
     box.delete_selection_button.click()
     assert window.session.annotations.get(ann.id) is None
     assert not box.delete_selection_button.isEnabled()
+
+
+def test_annotation_buttons_fit_the_panel(qtbot) -> None:
+    window = MainWindow(Session())
+    qtbot.addWidget(window)
+    window.show()
+    toolbox = window.toolbox
+    toolbox.sections.setCurrentIndex(toolbox.sections.count() - 1)
+    page = toolbox.add_buttons["text"].parentWidget().parentWidget()
+    qtbot.waitUntil(lambda: page.isVisible())
+    assert page.minimumSizeHint().width() <= window.toolbox_dock.width()

@@ -127,7 +127,7 @@ class ToolboxPanel(QWidget):
         for index, (text, kind) in enumerate(ADD_KINDS):
             button = QPushButton(tr(text), add_box)
             button.clicked.connect(partial(self.add_annotation, kind))
-            grid.addWidget(button, index // 2, index % 2)
+            grid.addWidget(button, index, 0)  # one column: two do not fit the panel
             self.add_buttons[kind] = button
         self.refresh_icons()
         ann_layout.addWidget(add_box)
