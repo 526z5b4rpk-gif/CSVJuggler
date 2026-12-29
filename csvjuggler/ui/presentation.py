@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import pyqtgraph as pg
-from PySide6.QtCore import QByteArray, QObject, Qt, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
@@ -18,6 +18,10 @@ if TYPE_CHECKING:
     from csvjuggler.main_window import MainWindow
     from csvjuggler.ui.detachable_dock import DetachableDock
     from csvjuggler.ui.plot_widget import PlotWidget
+
+
+SETTLE_MS = 500
+"""Time left to the window to reach its new size after a view is applied."""
 
 
 def _range_of(view_box: pg.ViewBox, which: int) -> Range | None:
@@ -64,6 +68,16 @@ class ViewManager(QObject):
         self.views: list[View] = []
         self.current: View | None = None
         """Last view saved or applied."""
+        self._sizes: dict[str, tuple[float, float]] = {}
+        """Proportions to keep while the graph area changes size (full screen, bars)."""
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self._fit)
+        self._release_timer = QTimer(self)
+        self._release_timer.setSingleShot(True)
+        self._release_timer.setInterval(SETTLE_MS)
+        self._release_timer.timeout.connect(self._sizes.clear)
+        window.plot_area.installEventFilter(self)
 
     # -- list -----------------------------------------------------------------------------
 
@@ -119,6 +133,7 @@ class ViewManager(QObject):
         """A graph was closed: its id may be given to another one later."""
         for view in self.views:
             view.shown = [d for d in view.shown if d != dock_id]
+            view.sizes.pop(dock_id, None)
             view.plots.pop(dock_id, None)
 
     def _notify(self) -> None:
@@ -132,8 +147,14 @@ class ViewManager(QObject):
 
     def capture(self, name: str) -> View:
         w = self.window
+        area = w.plot_area.size()
         return View(
             name=name,
+            sizes={
+                d.dock_id: (d.width() / area.width(), d.height() / area.height())
+                for d in self._docks()
+                if not d.detached and not d.visibleRegion().isEmpty()  # e.g. a tab behind
+            },
             shown=[d.dock_id for d in self._docks() if not d.stored],
             dock_state=bytes(w.plot_area.saveState().toBase64().data()).decode("ascii"),
             plots={d.dock_id: capture_plot(d.plot) for d in w.plot_docks},
@@ -151,10 +172,16 @@ class ViewManager(QObject):
         try:
             self._arrange(view)
             w.time_bar.set_playing(False)
-            if view.position is not None:
+            if view.position is None:
+                w.time_bar.show_check.setChecked(False)
+            else:
                 w.time_bar.set_position(view.position)  # before the ranges: it may pan them
             self._show_curves(view)
             self._set_ranges(view)
+            self._release_timer.stop()
+            self._sizes.clear()
+            self._sizes.update(view.sizes)
+            self._fit()
         finally:
             w.plot_area.setUpdatesEnabled(True)
         shown = [d for d in w.plot_docks if not d.stored]
@@ -163,6 +190,29 @@ class ViewManager(QObject):
         w.history.rebase()
         self.current = view if self.index(view) is not None else self.current
         self._notify()
+
+    # -- proportions ----------------------------------------------------------------------
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Resize and self._sizes:
+            self._fit_timer.start(0)  # once the docks have been laid out
+        return super().eventFilter(obj, event)
+
+    def _fit(self) -> None:
+        """Give the docks their share of the graph area, whatever its size now."""
+        area = self.window.plot_area
+        docks = [d for d in self._docks() if d.dock_id in self._sizes and not d.stored]
+        if docks:
+            shares = [self._sizes[d.dock_id] for d in docks]
+            widths = [max(1, round(w * area.width())) for w, _h in shares]
+            heights = [max(1, round(h * area.height())) for _w, h in shares]
+            area.resizeDocks(docks, widths, Qt.Orientation.Horizontal)
+            area.resizeDocks(docks, heights, Qt.Orientation.Vertical)
+        # In a window, the user then resizes freely; a presentation keeps its slides as saved.
+        if self.window.presentation.active:
+            self._release_timer.stop()
+        elif not self._release_timer.isActive():
+            self._release_timer.start()
 
     def _arrange(self, view: View) -> None:
         for dock in self._docks():
@@ -299,7 +349,6 @@ class Presentation(QObject):
         self.active = True
         for side_dock in w.side_docks():
             side_dock.hide()
-        w.time_toolbar.setVisible(w.time_bar.cursor_visible)
         w.annotation_toolbar.cancel()
         w.annotation_toolbar.hide()
         w.menuBar().hide()
@@ -344,6 +393,7 @@ class Presentation(QObject):
             return
         self.index = index
         self.views.apply(self._slides[index])
+        self.window.time_toolbar.setVisible(self.window.time_bar.cursor_visible)
         self.bar.show_rank(self._slides[index].name, index, len(self._slides))
 
     def next(self) -> None:

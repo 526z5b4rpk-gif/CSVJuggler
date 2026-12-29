@@ -250,3 +250,51 @@ def test_stored_indicators_keep_a_thumbnail(window: MainWindow) -> None:
     image = window.shelf.items[-1].icon().pixmap(80, 45).toImage()
     pixels = {image.pixel(x, y) for x in range(image.width()) for y in range(image.height())}
     assert len(pixels) > 5
+
+
+def test_reading_cursor_belongs_to_its_view(window: MainWindow) -> None:
+    bar = window.time_bar
+    window.views.add("Sans curseur")
+    bar.set_position(0.2)
+    window.views.add("Avec curseur")
+    window.presentation.start()
+    assert not bar.cursor_visible and not window.time_toolbar.isVisible()
+    window.presentation.next()
+    assert bar.cursor_visible and bar.position == pytest.approx(0.2)
+    assert window.time_toolbar.isVisible()
+    window.presentation.previous()
+    assert not bar.cursor_visible and not window.time_toolbar.isVisible()
+    window.presentation.stop()
+    assert bar.cursor_visible and window.time_toolbar.isVisible()  # as before
+
+
+def test_proportions_are_kept_on_another_screen_size(window: MainWindow, qtbot) -> None:
+    first, second = window.plot_docks
+    third = window.new_plot()
+    window.place_dock(third, second, "right")
+    qtbot.wait(50)
+    area = window.plot_area
+    area.resizeDocks([first, second], [150, 500], Qt.Orientation.Vertical)
+    area.resizeDocks([second, third], [400, 700], Qt.Orientation.Horizontal)
+    qtbot.wait(50)
+
+    def shares() -> list[float]:
+        docks = [d for d in window.plot_docks if not d.stored]
+        return [d.width() / area.width() for d in docks] + [
+            d.height() / area.height() for d in docks
+        ]
+
+    saved, size = shares(), area.size()
+    assert saved[1] < 0.45 and saved[3] < 0.35  # not an even split
+    view = window.views.add("Inégal")
+    first.stash()
+    window.views.add("Autre")
+    window.views.apply(view)
+    window.presentation.start()
+    qtbot.waitUntil(lambda: area.size() != size)
+    for step in (window.presentation.next, window.presentation.previous):
+        step()
+    qtbot.waitUntil(lambda: shares() == pytest.approx(saved, abs=0.03))
+    window.presentation.stop()
+    qtbot.waitUntil(lambda: abs(area.width() - size.width()) < 10)  # back in the window
+    qtbot.waitUntil(lambda: shares() == pytest.approx(saved, abs=0.03))

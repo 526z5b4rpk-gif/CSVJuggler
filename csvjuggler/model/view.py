@@ -46,6 +46,10 @@ class View:
     """Ids of the graphs and indicator panels on screen; every other one is stored."""
     dock_state: str = ""
     """Base64 of ``QMainWindow.saveState()`` of the graph area."""
+    sizes: dict[str, tuple[float, float]] = field(default_factory=dict)
+    """Share of the graph area's width and height taken by each dock on screen.
+
+    ``dock_state`` holds pixels, which Qt spreads unevenly over an area of another size."""
     plots: dict[str, PlotView] = field(default_factory=dict)
     position: float | None = None
     """« Lecture X » position, if its cursor was shown."""
@@ -55,6 +59,7 @@ class View:
             "name": self.name,
             "shown": list(self.shown),
             "dock_state": self.dock_state,
+            "sizes": {dock_id: [w, h] for dock_id, (w, h) in self.sizes.items()},
             "plots": {dock_id: plot.to_dict() for dock_id, plot in self.plots.items()},
             "position": self.position,
         }
@@ -66,6 +71,7 @@ class View:
             name=str(data.get("name", "")),
             shown=[str(dock_id) for dock_id in data.get("shown") or []],
             dock_state=str(data.get("dock_state", "")),
+            sizes={str(k): (float(w), float(h)) for k, (w, h) in (data.get("sizes") or {}).items()},
             plots={str(k): PlotView.from_dict(v) for k, v in (data.get("plots") or {}).items()},
             position=float(position) if position is not None else None,
         )
